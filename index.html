@@ -108,6 +108,23 @@
       box-shadow: 0 4px 16px rgba(16, 185, 129, 0.32), inset 0 1px 0 0 rgba(255, 255, 255, 0.35);
     }
 
+    /* Inventory tab count badges: keep high contrast on both active and inactive tabs. */
+    .inv-sub-btn .inv-count-badge {
+      background: rgba(16, 185, 129, 0.16) !important;
+      color: #065f46 !important;
+      border: 1px solid rgba(5, 150, 105, 0.22);
+      font-weight: 700;
+      line-height: 1.25;
+    }
+
+    /* Form controls must remain readable even when utility classes override the base input color. */
+    .apple-input,
+    .apple-input:focus,
+    .apple-input option {
+      color: #0f2922;
+    }
+    .apple-input::placeholder { color: #64748b; opacity: 1; }
+
     .ai-gradient-text {
       background: linear-gradient(90deg, #065f46, #059669, #0d9488, #0284c7);
       -webkit-background-clip: text;
@@ -758,7 +775,7 @@
             <button type="button" onclick="switchInvSubtab('supplier')" id="inv-subbtn-supplier" class="inv-sub-btn px-3.5 py-2 rounded-xl font-medium text-emerald-950/80 hover:text-emerald-800 hover:bg-white/70 whitespace-nowrap flex items-center gap-1.5">
               <i data-lucide="building-2" class="w-3.5 h-3.5"></i>
               <span>供應商檔案建立</span>
-              <span id="inv-badge-supplier" class="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-emerald-900/10 text-emerald-900 font-semibold">3</span>
+              <span id="inv-badge-supplier" class="inv-count-badge px-1.5 py-0.5 rounded-full text-[10px] font-mono font-semibold">3</span>
             </button>
             <button type="button" onclick="switchInvSubtab('productForm')" id="inv-subbtn-productForm" class="inv-sub-btn px-3.5 py-2 rounded-xl font-medium text-emerald-950/80 hover:text-emerald-800 hover:bg-white/70 whitespace-nowrap flex items-center gap-1.5">
               <i data-lucide="package-plus" class="w-3.5 h-3.5"></i>
@@ -767,12 +784,12 @@
             <button type="button" onclick="switchInvSubtab('productList')" id="inv-subbtn-productList" class="inv-sub-btn nav-tab-active px-3.5 py-2 rounded-xl font-semibold whitespace-nowrap flex items-center gap-1.5">
               <i data-lucide="database" class="w-3.5 h-3.5 text-white"></i>
               <span>主檔資料庫列表</span>
-              <span id="inv-badge-product" class="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/25 text-white font-semibold">4</span>
+              <span id="inv-badge-product" class="inv-count-badge px-1.5 py-0.5 rounded-full text-[10px] font-mono font-semibold">4</span>
             </button>
             <button type="button" onclick="switchInvSubtab('stockIn')" id="inv-subbtn-stockIn" class="inv-sub-btn px-3.5 py-2 rounded-xl font-medium text-emerald-950/80 hover:text-emerald-800 hover:bg-white/70 whitespace-nowrap flex items-center gap-1.5">
               <i data-lucide="arrow-down-to-line" class="w-3.5 h-3.5 text-emerald-800"></i>
               <span>新增入庫單</span>
-              <span id="inv-badge-stockIn" class="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-emerald-600/15 text-emerald-800 font-semibold">2</span>
+              <span id="inv-badge-stockIn" class="inv-count-badge px-1.5 py-0.5 rounded-full text-[10px] font-mono font-semibold">2</span>
             </button>
           </div>
         </div>
@@ -3735,23 +3752,42 @@
       const container = document.getElementById('form-o-items-container');
       const row = document.createElement('div');
       row.className = 'order-item-row bg-emerald-50/70 p-2.5 rounded-xl border border-emerald-900/15 space-y-2';
-      let opts = DB_PRODUCTS.map(p => `<option value="${p.id}" data-price="${p.price || 0}" ${prefill && (prefill.productId === p.id || prefill.productId === p.sku) ? 'selected' : ''}>${p.name} (${p.sku})</option>`).join('');
-      const selectedProd = prefill ? (DB_PRODUCTS.find(p => p.id === prefill.productId || p.sku === prefill.productId) || DB_PRODUCTS[0]) : DB_PRODUCTS[0];
-      const initUnitPrice = prefill && prefill.unitPrice !== undefined ? prefill.unitPrice : (selectedProd ? (selectedProd.price || 0) : 0);
+
+      const normalizeCode = value => String(value ?? '').trim().toLocaleLowerCase();
+      const findProductByCode = value => {
+        const code = normalizeCode(value);
+        if (!code) return null;
+        return DB_PRODUCTS.find(p =>
+          normalizeCode(p.sku) === code || normalizeCode(p.model) === code
+        ) || null;
+      };
+      const selectedProd = prefill
+        ? (DB_PRODUCTS.find(p => p.id === prefill.productId || p.sku === prefill.productId || p.model === prefill.productId)
+          || findProductByCode(prefill.sku)
+          || DB_PRODUCTS[0])
+        : DB_PRODUCTS[0];
+      const initUnitPrice = prefill && prefill.unitPrice !== undefined
+        ? prefill.unitPrice : (selectedProd ? (selectedProd.price || 0) : 0);
       const initQty = prefill && prefill.qty !== undefined ? prefill.qty : 1;
       const initSub = initUnitPrice * initQty;
-
-      const initSkuModel = prefill && prefill.sku !== undefined ? prefill.sku : (selectedProd ? (selectedProd.sku || selectedProd.model || '') : '');
-      const initProdName = prefill && prefill.productName !== undefined ? prefill.productName : (selectedProd ? (selectedProd.name || '') : '');
+      const initSkuModel = prefill && prefill.sku !== undefined
+        ? prefill.sku : (selectedProd ? (selectedProd.sku || selectedProd.model || '') : '');
+      const initProdName = prefill && prefill.productName !== undefined
+        ? prefill.productName : (selectedProd ? (selectedProd.name || '') : '');
       const rowIdx = Date.now() + '_' + (container.children.length + 1);
-      const skuDatalistOpts = DB_PRODUCTS.map(p => {
-        const code = p.sku || p.model || '';
-        return `<option value="${code}">${p.name}</option>`;
+
+      // Include both SKU and model as separate suggestions when both are available.
+      const skuDatalistOpts = DB_PRODUCTS.flatMap(p => {
+        const codes = [...new Set([p.sku, p.model].map(v => String(v ?? '').trim()).filter(Boolean))];
+        return codes.map(code => `<option value="${code}">${p.name || ''}</option>`);
       }).join('');
+      const opts = DB_PRODUCTS.map(p =>
+        `<option value="${p.id}" data-price="${p.price || 0}" ${selectedProd && selectedProd.id === p.id ? 'selected' : ''}>${p.name} (${p.sku})</option>`
+      ).join('');
 
       row.innerHTML = `
         <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
-          <input type="text" list="order-sku-datalist-${rowIdx}" value="${initSkuModel}" placeholder="SKU 或產品型號 (可選或輸入)" class="w-44 apple-input px-2.5 py-2 text-xs text-white font-mono item-sku-model">
+          <input type="text" list="order-sku-datalist-${rowIdx}" value="${initSkuModel}" placeholder="SKU 或產品型號 (可輸入或選擇)" autocomplete="off" class="w-44 apple-input px-2.5 py-2 text-xs text-[#0f2922] font-mono item-sku-model">
           <datalist id="order-sku-datalist-${rowIdx}">${skuDatalistOpts}</datalist>
           <input type="text" value="${initProdName}" placeholder="商品名稱 (自動帶出)" class="flex-1 apple-input px-2.5 py-2 text-xs text-[#0f2922] item-prod-name">
           <select class="w-48 apple-input px-2.5 py-2 text-xs text-[#0f2922] item-prod">${opts}</select>
@@ -3771,27 +3807,27 @@
       const priceEl = row.querySelector('.item-unit-price');
       const qtyEl = row.querySelector('.item-qty');
 
-      skuInputEl.addEventListener('input', () => {
-        const q = skuInputEl.value.trim().toLowerCase();
-        if (!q) return;
-        const matched = DB_PRODUCTS.find(p =>
-          (p.sku && p.sku.toLowerCase() === q) ||
-          (p.model && p.model.toLowerCase() === q)
-        );
-        if (matched) {
-          selEl.value = matched.id;
-          prodNameEl.value = matched.name || '';
-          if (matched.price !== undefined) priceEl.value = matched.price;
-          recalculateOrderTotalFromItems();
-        }
-      });
+      const applyProduct = matched => {
+        if (!matched) return;
+        selEl.value = matched.id;
+        prodNameEl.value = matched.name || '';
+        if (matched.price !== undefined && matched.price !== null) priceEl.value = matched.price;
+        recalculateOrderTotalFromItems();
+      };
 
+      // Typing or choosing an autocomplete suggestion by SKU/model fills product name and price.
+      const matchTypedCode = () => applyProduct(findProductByCode(skuInputEl.value));
+      skuInputEl.addEventListener('input', matchTypedCode);
+      skuInputEl.addEventListener('change', matchTypedCode);
+      skuInputEl.addEventListener('blur', matchTypedCode);
+
+      // Choosing the product dropdown also fills the SKU/model, name, and default selling price.
       selEl.addEventListener('change', () => {
         const found = DB_PRODUCTS.find(p => p.id === selEl.value);
         if (found) {
           skuInputEl.value = found.sku || found.model || '';
           prodNameEl.value = found.name || '';
-          if (found.price !== undefined) priceEl.value = found.price;
+          if (found.price !== undefined && found.price !== null) priceEl.value = found.price;
         }
         recalculateOrderTotalFromItems();
       });
