@@ -2461,15 +2461,16 @@
       reader.onload = async function (e) {
         const lines = e.target.result.replace(/^\uFEFF/, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
         if (lines.length < 2) return alert('CSV 內容不足');
-        let count = 0;
-        const upsertRows = [];
+        let rawCount = 0;
+        const duplicateSkus = [];
+        const upsertMap = new Map();
         const nowIso = new Date().toISOString();
 
         lines.slice(1).forEach((line, idx) => {
           const cols = parseCsvLine(line);
           const [name, skuRaw, model, barcode, pCostRaw, sCostRaw, priceRaw, category, supplier, wh, statusRaw] = cols;
           if (!name || !skuRaw) return;
-          const sku = skuRaw.toUpperCase();
+          const sku = skuRaw.trim().toUpperCase();
           const parseNum = (v) => Number(String(v || '').replace(/,/g, '')) || 0;
           const purchaseCost = parseNum(pCostRaw);
           const salesCost = parseNum(sCostRaw) || purchaseCost;
@@ -2477,12 +2478,31 @@
           const defaultWarehouse = wh === '寄售倉' ? '寄售倉' : '總倉';
           const status = statusRaw === '停用' ? 'inactive' : 'active';
 
-          const existing = DB_PRODUCTS.find(p => p.sku.toUpperCase() === sku);
+          const existing = DB_PRODUCTS.find(p => (p.sku || '').trim().toUpperCase() === sku);
           let targetId = '';
           let mainStock = 0;
           let consignStock = 0;
 
-          if (existing) {
+          if (upsertMap.has(sku)) {
+            duplicateSkus.push(sku);
+            targetId = upsertMap.get(sku).id;
+            mainStock = upsertMap.get(sku).main_stock;
+            consignStock = upsertMap.get(sku).consign_stock;
+            const localItem = DB_PRODUCTS.find(p => p.id === targetId);
+            if (localItem) {
+              localItem.name = name;
+              localItem.model = model || localItem.model || '';
+              localItem.barcode = barcode || localItem.barcode || '';
+              localItem.purchaseCost = purchaseCost;
+              localItem.salesCost = salesCost;
+              localItem.cost = purchaseCost;
+              localItem.price = price;
+              localItem.category = category || localItem.category || '一般商品';
+              localItem.supplier = supplier || localItem.supplier || '未指定供應商';
+              localItem.defaultWarehouse = defaultWarehouse;
+              localItem.status = status;
+            }
+          } else if (existing) {
             targetId = existing.id;
             existing.name = name;
             existing.model = model || existing.model || '';
@@ -2498,7 +2518,7 @@
             mainStock = Number(existing.mainStock) || 0;
             consignStock = Number(existing.consignStock) || 0;
           } else {
-            targetId = 'PRD-' + Date.now().toString().slice(-6) + String(idx).padStart(2, '0');
+            targetId = 'PRD-' + Date.now().toString().slice(-6) + String(idx).padStart(3, '0');
             DB_PRODUCTS.unshift({
               id: targetId,
               sku,
@@ -2518,7 +2538,7 @@
             });
           }
 
-          upsertRows.push({
+          upsertMap.set(sku, {
             id: targetId,
             sku,
             model: model || null,
@@ -2536,8 +2556,11 @@
             status,
             updated_at: nowIso
           });
-          count++;
+          rawCount++;
         });
+
+        const upsertRows = Array.from(upsertMap.values());
+        const count = upsertRows.length;
 
         event.target.value = '';
         if (upsertRows.length === 0) return alert('未讀取到有效的商品資料列（需包含產品名稱與 SKU 貨號）。');
@@ -2550,7 +2573,11 @@
           } else {
             await loadDataFromCloud();
             switchInvSubtab('productList');
-            alert(`已成功匯入/更新 ${count} 筆產品主檔並同步寫入 Supabase！`);
+            const dupNote = duplicateSkus.length > 0
+              ? `
+（已自動合併 CSV 內 ${duplicateSkus.length} 筆重複 SKU：${Array.from(new Set(duplicateSkus)).join(', ')}）`
+              : '';
+            alert(`已成功匯入/更新 ${count} 筆產品主檔並同步寫入 Supabase！${dupNote}`);
             return;
           }
         } catch (err) {
