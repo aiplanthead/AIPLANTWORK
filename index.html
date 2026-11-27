@@ -1989,18 +1989,25 @@
           }));
         }
 
-        const { data: pData } = await supabaseClient.from('products').select('*');
-        if (pData && pData.length > 0) {
+        const { data: pData, error: pErr } = await supabaseClient.from('products').select('*');
+        if (!pErr && pData && pData.length > 0) {
           DB_PRODUCTS = pData.map(p => ({
-            ...p,
-            purchaseCost: p.purchaseCost ?? p.purchase_cost ?? p.cost ?? 0,
-            salesCost: p.salesCost ?? p.sales_cost ?? p.cost ?? 0,
-            price: p.price ?? ((p.cost || 0) * 2),
+            id: p.id,
+            sku: p.sku || '',
+            model: p.model || '',
+            barcode: p.barcode || '',
+            name: p.name || '',
+            cost: Number(p.cost ?? p.purchase_cost ?? 0),
+            purchaseCost: Number(p.purchaseCost ?? p.purchase_cost ?? p.cost ?? 0),
+            salesCost: Number(p.salesCost ?? p.sales_cost ?? p.cost ?? 0),
+            price: Number(p.price ?? 0),
             category: p.category || '一般商品',
             supplier: p.supplier || p.supplier_name || '未指定供應商',
+            defaultWarehouse: p.defaultWarehouse || p.default_warehouse || '總倉',
             mainStock: Number(p.mainStock ?? p.main_stock ?? 0),
             consignStock: Number(p.consignStock ?? p.consign_stock ?? 0),
-            status: p.status || 'active'
+            status: p.status || 'active',
+            updatedAt: p.updatedAt || p.updated_at || ''
           }));
         }
 
@@ -2383,8 +2390,28 @@
 
       DB_PRODUCTS.unshift(newPrd);
       try {
-        await supabaseClient.from('products').insert([{ id: newPrd.id, sku: newPrd.sku, name: newPrd.name, cost: newPrd.cost }]);
-      } catch (_) {}
+        const { error } = await supabaseClient.from('products').insert([{
+          id: newPrd.id,
+          sku: newPrd.sku,
+          model: newPrd.model || null,
+          barcode: newPrd.barcode || null,
+          name: newPrd.name,
+          cost: newPrd.purchaseCost,
+          purchase_cost: newPrd.purchaseCost,
+          sales_cost: newPrd.salesCost,
+          price: newPrd.price,
+          category: newPrd.category,
+          supplier: newPrd.supplier,
+          default_warehouse: newPrd.defaultWarehouse,
+          main_stock: newPrd.mainStock,
+          consign_stock: newPrd.consignStock,
+          status: newPrd.status,
+          updated_at: new Date().toISOString()
+        }]);
+        if (error) console.error('新增產品主檔寫入 Supabase 失敗:', error);
+      } catch (err) {
+        console.error('新增產品主檔寫入 Supabase 發生例外:', err);
+      }
 
       document.getElementById('invMasterProductForm').reset();
       setInvDefaultWh('總倉');
@@ -2403,54 +2430,136 @@
       a.click();
     }
 
+    function parseCsvLine(line) {
+      const result = [];
+      let current = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQuotes && line[i + 1] === '"') {
+            current += '"';
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (ch === ',' && !inQuotes) {
+          result.push(current.trim());
+          current = '';
+        } else {
+          current += ch;
+        }
+      }
+      result.push(current.trim());
+      return result;
+    }
+
     function handleInvProductCsv(event) {
       const file = event.target.files[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = function (e) {
+      reader.onload = async function (e) {
         const lines = e.target.result.replace(/^\uFEFF/, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
         if (lines.length < 2) return alert('CSV 內容不足');
         let count = 0;
+        const upsertRows = [];
+        const nowIso = new Date().toISOString();
+
         lines.slice(1).forEach((line, idx) => {
-          const cols = line.split(',').map(c => c.trim().replace(/^"|"$/g, ''));
-          const [name, skuRaw, model, barcode, pCost, sCost, price, category, supplier, wh, statusRaw] = cols;
+          const cols = parseCsvLine(line);
+          const [name, skuRaw, model, barcode, pCostRaw, sCostRaw, priceRaw, category, supplier, wh, statusRaw] = cols;
           if (!name || !skuRaw) return;
           const sku = skuRaw.toUpperCase();
-          const salesCost = Number(sCost) || Number(pCost) || 0;
+          const parseNum = (v) => Number(String(v || '').replace(/,/g, '')) || 0;
+          const purchaseCost = parseNum(pCostRaw);
+          const salesCost = parseNum(sCostRaw) || purchaseCost;
+          const price = parseNum(priceRaw);
+          const defaultWarehouse = wh === '寄售倉' ? '寄售倉' : '總倉';
+          const status = statusRaw === '停用' ? 'inactive' : 'active';
+
           const existing = DB_PRODUCTS.find(p => p.sku.toUpperCase() === sku);
+          let targetId = '';
+          let mainStock = 0;
+          let consignStock = 0;
+
           if (existing) {
+            targetId = existing.id;
             existing.name = name;
-            existing.model = model || existing.model;
-            existing.barcode = barcode || existing.barcode;
-            existing.purchaseCost = Number(pCost) || 0;
+            existing.model = model || existing.model || '';
+            existing.barcode = barcode || existing.barcode || '';
+            existing.purchaseCost = purchaseCost;
             existing.salesCost = salesCost;
-            existing.cost = salesCost;
-            existing.price = Number(price) || 0;
-            existing.category = category || existing.category;
-            existing.supplier = supplier || existing.supplier;
-            existing.defaultWarehouse = wh === '寄售倉' ? '寄售倉' : '總倉';
-            existing.status = statusRaw === '停用' ? 'inactive' : 'active';
+            existing.cost = purchaseCost;
+            existing.price = price;
+            existing.category = category || existing.category || '一般商品';
+            existing.supplier = supplier || existing.supplier || '未指定供應商';
+            existing.defaultWarehouse = defaultWarehouse;
+            existing.status = status;
+            mainStock = Number(existing.mainStock) || 0;
+            consignStock = Number(existing.consignStock) || 0;
           } else {
+            targetId = 'PRD-' + Date.now().toString().slice(-6) + String(idx).padStart(2, '0');
             DB_PRODUCTS.unshift({
-              id: 'PRD-' + Date.now().toString().slice(-6) + idx,
-              sku, model: model || '', barcode: barcode || '', name,
-              cost: salesCost,
-              purchaseCost: Number(pCost) || 0,
+              id: targetId,
+              sku,
+              model: model || '',
+              barcode: barcode || '',
+              name,
+              cost: purchaseCost,
+              purchaseCost,
               salesCost,
-              price: Number(price) || 0,
-              category: category || '電腦周邊配件',
-              supplier: supplier || (DB_SUPPLIERS[0]?.companyName || '未指定'),
-              defaultWarehouse: wh === '寄售倉' ? '寄售倉' : '總倉',
-              mainStock: 0, consignStock: 0,
-              status: statusRaw === '停用' ? 'inactive' : 'active'
+              price,
+              category: category || '一般商品',
+              supplier: supplier || (DB_SUPPLIERS[0]?.companyName || '未指定供應商'),
+              defaultWarehouse,
+              mainStock: 0,
+              consignStock: 0,
+              status
             });
           }
+
+          upsertRows.push({
+            id: targetId,
+            sku,
+            model: model || null,
+            barcode: barcode || null,
+            name,
+            cost: purchaseCost,
+            purchase_cost: purchaseCost,
+            sales_cost: salesCost,
+            price,
+            category: category || (existing ? existing.category : '一般商品'),
+            supplier: supplier || (existing ? existing.supplier : (DB_SUPPLIERS[0]?.companyName || '未指定供應商')),
+            default_warehouse: defaultWarehouse,
+            main_stock: mainStock,
+            consign_stock: consignStock,
+            status,
+            updated_at: nowIso
+          });
           count++;
         });
+
         event.target.value = '';
+        if (upsertRows.length === 0) return alert('未讀取到有效的商品資料列（需包含產品名稱與 SKU 貨號）。');
+
+        try {
+          const { error } = await supabaseClient.from('products').upsert(upsertRows, { onConflict: 'sku' });
+          if (error) {
+            console.error('CSV 批次匯入寫入 Supabase 失敗:', error);
+            alert(`前端已載入 ${count} 筆，但寫入 Supabase 失敗：${error.message}`);
+          } else {
+            await loadDataFromCloud();
+            switchInvSubtab('productList');
+            alert(`已成功匯入/更新 ${count} 筆產品主檔並同步寫入 Supabase！`);
+            return;
+          }
+        } catch (err) {
+          console.error('CSV 批次匯入例外:', err);
+          alert(`寫入 Supabase 發生錯誤：${err.message || err}`);
+        }
+
         updateInvBadges();
         switchInvSubtab('productList');
-        alert(`已匯入/更新 ${count} 筆產品主檔！`);
       };
       reader.readAsText(file, 'UTF-8');
     }
@@ -2586,8 +2695,23 @@
       p.status = document.getElementById('edit-inv-prd-active').checked ? 'active' : 'inactive';
 
       try {
-        await supabaseClient.from('products').update({ sku: p.sku, name: p.name, cost: p.cost }).eq('id', p.id);
-      } catch (_) {}
+        const { error } = await supabaseClient.from('products').update({
+          sku: p.sku,
+          model: p.model || null,
+          name: p.name,
+          cost: p.purchaseCost,
+          purchase_cost: p.purchaseCost,
+          sales_cost: p.salesCost,
+          price: p.price,
+          main_stock: p.mainStock,
+          consign_stock: p.consignStock,
+          status: p.status,
+          updated_at: new Date().toISOString()
+        }).eq('id', p.id);
+        if (error) console.error('更新產品主檔失敗:', error);
+      } catch (err) {
+        console.error('更新產品主檔例外:', err);
+      }
 
       closeEditInvProductModal();
       renderInvProductTable();
@@ -2728,21 +2852,28 @@
       reader.readAsText(file, 'UTF-8');
     }
 
-    function applyInvStockInDelta(record, sign = 1) {
-      record.items.forEach(line => {
+    async function applyInvStockInDelta(record, sign = 1) {
+      for (const line of record.items) {
         const prd = DB_PRODUCTS.find(p =>
           (line.sku && p.sku.toUpperCase() === line.sku.toUpperCase()) ||
           (line.model && p.model && p.model.toLowerCase() === line.model.toLowerCase()) ||
           p.name === line.name
         );
-        if (!prd) return;
+        if (!prd) continue;
         const delta = (Number(line.qty) || 0) * sign;
         if (record.warehouse === '總倉') {
           prd.mainStock = Math.max(0, (Number(prd.mainStock) || 0) + delta);
         } else {
           prd.consignStock = Math.max(0, (Number(prd.consignStock) || 0) + delta);
         }
-      });
+        try {
+          await supabaseClient.from('products').update({
+            main_stock: prd.mainStock,
+            consign_stock: prd.consignStock,
+            updated_at: new Date().toISOString()
+          }).eq('id', prd.id);
+        } catch (_) {}
+      }
     }
 
     function submitInvStockIn(e) {
