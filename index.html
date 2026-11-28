@@ -3353,54 +3353,73 @@
     }
 
     async function deleteInvStockIn(docNo) {
-      const rec = DB_STOCK_IN.find(r => String(r.docNo) === String(docNo));
+      const targetDocNo = String(docNo);
+      const rec = DB_STOCK_IN.find(r => String(r.docNo) === targetDocNo);
       if (!rec) {
-        alert(`找不到入庫單「${docNo}」。請先重新整理頁面，載入最新的雲端紀錄後再試。`);
+        alert(`找不到入庫單「${targetDocNo}」。請先重新整理頁面，載入最新的雲端紀錄後再試。`);
         return;
       }
-
       if (!supabaseClient) {
         alert('Supabase 尚未初始化，無法刪除雲端入庫紀錄。請確認網路與 Supabase 設定。');
         return;
       }
+      if (!confirm(`確定刪除入庫單「${targetDocNo}」？系統將同步扣回${rec.warehouse} ${rec.totalQty} 件庫存。`)) return;
 
-      // 本系統允許負庫存，因此刪除入庫單時不阻擋負數；回沖後可低於 0。
-
-      if (!confirm(`確定刪除入庫單「${docNo}」？系統將同步扣回${rec.warehouse} ${rec.totalQty} 件庫存。`)) return;
-
-      // 先刪雲端入庫單，確認確實刪到資料後才調整本機與商品庫存，避免本機先扣庫存。
-      let deletedRows = null;
-      const { data: deletedData, error } = await supabaseClient
-        .from('stock_ins')
-        .delete()
-        .eq('doc_no', docNo)
-        .select('doc_no');
-      if (error) {
-        console.error('刪除雲端入庫單失敗：', error);
-        alert('雲端刪除失敗，庫存未調整。請確認 stock_ins 的 DELETE 權限及 RLS Policy：\n' + error.message);
+      // 先執行 DELETE，不串接 select()；部分 Supabase 權限設定會讓 DELETE 成功但回傳資料受 SELECT 權限影響。
+      let deleteResult;
+      try {
+        deleteResult = await supabaseClient
+          .from('stock_ins')
+          .delete()
+          .eq('doc_no', targetDocNo);
+      } catch (err) {
+        console.error('刪除雲端入庫單時發生例外：', err);
+        alert('刪除雲端入庫單時發生連線或程式錯誤，庫存未調整：' + (err?.message || String(err)));
         return;
       }
-      deletedRows = deletedData;
-
-      // Supabase 在 RLS 不允許刪除時，可能不回傳錯誤但也不刪任何資料。
-      if (!Array.isArray(deletedRows) || deletedRows.length === 0) {
-        alert('雲端沒有刪除任何入庫紀錄，因此未調整庫存。可能原因：該單號不存在，或 stock_ins 的 DELETE 權限／RLS Policy 尚未允許目前角色刪除。請確認 Supabase 設定後再試。');
+      if (deleteResult?.error) {
+        console.error('刪除雲端入庫單失敗：', deleteResult.error);
+        alert('雲端刪除失敗，庫存未調整。請確認 stock_ins 的 DELETE 權限及 RLS Policy：\n' + deleteResult.error.message);
         return;
       }
 
+      // DELETE 沒有回傳錯誤不代表一定有刪到資料；再查一次確認該單號是否仍存在。
+      let verifyResult;
+      try {
+        verifyResult = await supabaseClient
+          .from('stock_ins')
+          .select('doc_no')
+          .eq('doc_no', targetDocNo)
+          .limit(1);
+      } catch (err) {
+        console.error('確認入庫單刪除結果時發生例外：', err);
+        alert('Supabase 未回報刪除錯誤，但無法確認單據是否已刪除。為避免庫存重複變動，本次未調整庫存。請重新整理頁面確認單據狀態。');
+        return;
+      }
+      if (verifyResult?.error) {
+        console.error('確認入庫單刪除結果失敗：', verifyResult.error);
+        alert('刪除請求已送出，但無法確認雲端單據是否消失（查詢錯誤：' + verifyResult.error.message + '）。為避免庫存重複變動，本次未調整庫存；請重新整理確認。');
+        return;
+      }
+      if (Array.isArray(verifyResult?.data) && verifyResult.data.length > 0) {
+        alert('Supabase 中仍查得到這張入庫單，因此沒有更新庫存。請檢查 stock_ins 的 DELETE 權限、RLS DELETE Policy，以及 doc_no 是否為正確欄位。');
+        return;
+      }
+
+      // 雲端確認查不到此單號後，才回沖庫存並從畫面移除。
       await applyInvStockInDelta(rec, -1);
-      const stockSynced = await persistInvProductStocksToCloud();
-
+      DB_STOCK_IN = DB_STOCK_IN.filter(r => String(r.docNo) !== targetDocNo);
       if (rec.apVoucherNo) {
         DB_AP_VOUCHERS = DB_AP_VOUCHERS.filter(v => v.voucherNo !== rec.apVoucherNo);
       }
-      DB_STOCK_IN = DB_STOCK_IN.filter(r => String(r.docNo) !== String(docNo));
       updateInvBadges();
       renderInvProductTable();
       renderInvStockInHistory();
+
+      const stockSynced = await persistInvProductStocksToCloud();
       alert(stockSynced
-        ? `入庫單「${docNo}」已刪除，庫存已送出雲端同步。建議重新整理後再次確認。`
-        : `入庫單「${docNo}」已刪除，但部分商品庫存同步失敗。請立即重新整理並檢查 Supabase products 權限／欄位。`);
+        ? `入庫單「${targetDocNo}」已從雲端刪除並從列表移除，庫存已送出雲端同步。建議重新整理後再次確認。`
+        : `入庫單「${targetDocNo}」已從雲端刪除並從列表移除，但部分商品庫存同步失敗。請立即重新整理並檢查 Supabase products 權限／欄位。`);
     }
 
     function openInvApModal(docNo) {
