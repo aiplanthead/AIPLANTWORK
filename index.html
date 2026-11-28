@@ -2954,11 +2954,15 @@
     }
 
     async function applyInvStockInDelta(record, sign = 1) {
-      for (const line of record.items) {
+      // 只更新前端庫存；雲端寫入統一交由 persistInvProductStocksToCloud 處理，
+      // 避免一邊吞掉錯誤、一邊又重複寫入。
+      for (const line of (record.items || [])) {
+        const lineSku = String(line.sku || '').trim().toUpperCase();
+        const lineModel = String(line.model || '').trim().toLowerCase();
         const prd = DB_PRODUCTS.find(p =>
-          (line.sku && p.sku.toUpperCase() === line.sku.toUpperCase()) ||
-          (line.model && p.model && p.model.toLowerCase() === line.model.toLowerCase()) ||
-          p.name === line.name
+          (lineSku && String(p.sku || '').trim().toUpperCase() === lineSku) ||
+          (lineModel && String(p.model || '').trim().toLowerCase() === lineModel) ||
+          (line.name && p.name === line.name)
         );
         if (!prd) continue;
         const delta = (Number(line.qty) || 0) * sign;
@@ -2967,14 +2971,30 @@
         } else {
           prd.consignStock = Math.max(0, (Number(prd.consignStock) || 0) + delta);
         }
-        try {
-          await supabaseClient.from('products').update({
-            main_stock: prd.mainStock,
-            consign_stock: prd.consignStock,
-            updated_at: new Date().toISOString()
-          }).eq('id', prd.id);
-        } catch (_) {}
       }
+    }
+
+    async function persistInvProductStocksToCloud() {
+      if (!supabaseClient) {
+        alert('Supabase 尚未初始化，商品庫存只更新在目前畫面，尚未同步雲端。');
+        return false;
+      }
+      const failures = [];
+      for (const p of DB_PRODUCTS) {
+        if (p.id == null || p.id === '') continue;
+        const payload = {
+          main_stock: Number(p.mainStock ?? p.main_stock ?? 0),
+          consign_stock: Number(p.consignStock ?? p.consign_stock ?? 0)
+        };
+        if ('updated_at' in p) payload.updated_at = new Date().toISOString();
+        const { error } = await supabaseClient.from('products').update(payload).eq('id', p.id);
+        if (error) failures.push(`${p.name || p.id}: ${error.message}`);
+      }
+      if (failures.length) {
+        console.error('同步商品庫存失敗：', failures);
+        return false;
+      }
+      return true;
     }
 
     function getSelectedInvSupplier() {
@@ -3066,8 +3086,8 @@
           '\\n請確認已建立 stock_ins 資料表及 RLS 權限。');
       }
 
-      applyInvStockInDelta(record, +1);
-      await persistInvProductStocksToCloud();
+      await applyInvStockInDelta(record, +1);
+      const stockSynced = await persistInvProductStocksToCloud();
       DB_STOCK_IN.unshift(record);
 
       document.getElementById('invStockInRowsBody').innerHTML = '';
@@ -3075,7 +3095,9 @@
       updateInvBadges();
       renderInvProductTable();
       renderInvStockInHistory();
-      alert(`入庫單「${docNo}」已過帳！${warehouse}庫存 +${totalQty}`);
+      alert(stockSynced
+        ? `入庫單「${docNo}」已過帳！${warehouse}庫存 +${totalQty}`
+        : `入庫單「${docNo}」已寫入，但部分商品庫存同步失敗。請重新整理並檢查 Supabase products 權限／欄位。`);
     }
 
     function clearInvSiDateFilter() {
@@ -3294,17 +3316,24 @@
         }
       }
 
-      const { error } = await supabaseClient.from('stock_ins').update(cloudPayload).eq('doc_no', docNo);
+      const { data: updatedRows, error } = await supabaseClient
+        .from('stock_ins')
+        .update(cloudPayload)
+        .eq('doc_no', docNo)
+        .select('doc_no');
       if (error) {
         console.error('整筆入庫單更新失敗：', error);
         return alert('雲端更新失敗，庫存尚未調整：' + error.message);
+      }
+      if (!Array.isArray(updatedRows) || updatedRows.length === 0) {
+        return alert('Supabase 沒有更新任何入庫紀錄。可能是單號不存在，或 stock_ins 的 UPDATE 權限／RLS Policy 不允許修改；庫存未調整。');
       }
 
       stockChanges.forEach(change => {
         change.product[change.field] = (Number(change.product[change.field]) || 0) + change.delta;
       });
       Object.assign(oldRec, updated);
-      await persistInvProductStocksToCloud();
+      const stockSynced = await persistInvProductStocksToCloud();
       if (oldRec.apVoucherNo) {
         const voucher = DB_AP_VOUCHERS.find(v => v.voucherNo === oldRec.apVoucherNo);
         if (voucher) voucher.supplier = updated.supplier;
@@ -3313,7 +3342,9 @@
       renderInvProductTable();
       renderInvStockInHistory();
       updateInvBadges();
-      alert(`入庫單「${docNo}」已完成整筆修正，${warehouse}庫存已依新明細重新計算。`);
+      alert(stockSynced
+        ? `入庫單「${docNo}」已完成整筆修正，${warehouse}庫存已依新明細重新計算。`
+        : `入庫單「${docNo}」已更新，但部分商品庫存同步失敗。請重新整理並檢查 Supabase products 權限／欄位。`);
     }
 
     async function adjustInvStockInQty(docNo) {
@@ -3322,21 +3353,70 @@
     }
 
     async function deleteInvStockIn(docNo) {
-      const rec = DB_STOCK_IN.find(r => r.docNo === docNo);
-      if (!rec) return;
+      const rec = DB_STOCK_IN.find(r => String(r.docNo) === String(docNo));
+      if (!rec) {
+        alert(`找不到入庫單「${docNo}」。請先重新整理頁面，載入最新的雲端紀錄後再試。`);
+        return;
+      }
+
+      if (!supabaseClient) {
+        alert('Supabase 尚未初始化，無法刪除雲端入庫紀錄。請確認網路與 Supabase 設定。');
+        return;
+      }
+
+      // 先檢查回沖後是否會變成負庫存；若會，保留入庫單，避免庫存數字被錯誤歸零。
+      for (const line of (rec.items || [])) {
+        const lineSku = String(line.sku || '').trim().toUpperCase();
+        const lineModel = String(line.model || '').trim().toLowerCase();
+        const product = DB_PRODUCTS.find(p =>
+          (lineSku && String(p.sku || '').trim().toUpperCase() === lineSku) ||
+          (lineModel && String(p.model || '').trim().toLowerCase() === lineModel) ||
+          (line.name && p.name === line.name)
+        );
+        if (!product) continue;
+        const stockField = rec.warehouse === '總倉' ? 'mainStock' : 'consignStock';
+        const afterReversal = (Number(product[stockField]) || 0) - (Number(line.qty) || 0);
+        if (afterReversal < 0) {
+          alert(`無法刪除：商品「${product.name}」目前庫存不足以扣回本張入庫單的數量。請先核對後續出庫／銷貨紀錄，再進行庫存調整。`);
+          return;
+        }
+      }
+
       if (!confirm(`確定刪除入庫單「${docNo}」？系統將同步扣回${rec.warehouse} ${rec.totalQty} 件庫存。`)) return;
-      applyInvStockInDelta(rec, -1);
-      await persistInvProductStocksToCloud();
-      if (rec.apVoucherNo) DB_AP_VOUCHERS = DB_AP_VOUCHERS.filter(v => v.voucherNo !== rec.apVoucherNo);
-      const { error } = await supabaseClient.from('stock_ins').delete().eq('doc_no', docNo);
+
+      // 先刪雲端入庫單，確認確實刪到資料後才調整本機與商品庫存，避免本機先扣庫存。
+      let deletedRows = null;
+      const { data: deletedData, error } = await supabaseClient
+        .from('stock_ins')
+        .delete()
+        .eq('doc_no', docNo)
+        .select('doc_no');
       if (error) {
         console.error('刪除雲端入庫單失敗：', error);
-        return alert('雲端刪除失敗，為避免本機與雲端資料不一致，請先重新整理確認：' + error.message);
+        alert('雲端刪除失敗，庫存未調整。請確認 stock_ins 的 DELETE 權限及 RLS Policy：\n' + error.message);
+        return;
       }
-      DB_STOCK_IN = DB_STOCK_IN.filter(r => r.docNo !== docNo);
+      deletedRows = deletedData;
+
+      // Supabase 在 RLS 不允許刪除時，可能不回傳錯誤但也不刪任何資料。
+      if (!Array.isArray(deletedRows) || deletedRows.length === 0) {
+        alert('雲端沒有刪除任何入庫紀錄，因此未調整庫存。可能原因：該單號不存在，或 stock_ins 的 DELETE 權限／RLS Policy 尚未允許目前角色刪除。請確認 Supabase 設定後再試。');
+        return;
+      }
+
+      await applyInvStockInDelta(rec, -1);
+      const stockSynced = await persistInvProductStocksToCloud();
+
+      if (rec.apVoucherNo) {
+        DB_AP_VOUCHERS = DB_AP_VOUCHERS.filter(v => v.voucherNo !== rec.apVoucherNo);
+      }
+      DB_STOCK_IN = DB_STOCK_IN.filter(r => String(r.docNo) !== String(docNo));
       updateInvBadges();
       renderInvProductTable();
       renderInvStockInHistory();
+      alert(stockSynced
+        ? `入庫單「${docNo}」已刪除，庫存已送出雲端同步。建議重新整理後再次確認。`
+        : `入庫單「${docNo}」已刪除，但部分商品庫存同步失敗。請立即重新整理並檢查 Supabase products 權限／欄位。`);
     }
 
     function openInvApModal(docNo) {
