@@ -2967,9 +2967,9 @@
         if (!prd) continue;
         const delta = (Number(line.qty) || 0) * sign;
         if (record.warehouse === '總倉') {
-          prd.mainStock = Math.max(0, (Number(prd.mainStock) || 0) + delta);
+          prd.mainStock = (Number(prd.mainStock) || 0) + delta;
         } else {
-          prd.consignStock = Math.max(0, (Number(prd.consignStock) || 0) + delta);
+          prd.consignStock = (Number(prd.consignStock) || 0) + delta;
         }
       }
     }
@@ -3364,23 +3364,7 @@
         return;
       }
 
-      // 先檢查回沖後是否會變成負庫存；若會，保留入庫單，避免庫存數字被錯誤歸零。
-      for (const line of (rec.items || [])) {
-        const lineSku = String(line.sku || '').trim().toUpperCase();
-        const lineModel = String(line.model || '').trim().toLowerCase();
-        const product = DB_PRODUCTS.find(p =>
-          (lineSku && String(p.sku || '').trim().toUpperCase() === lineSku) ||
-          (lineModel && String(p.model || '').trim().toLowerCase() === lineModel) ||
-          (line.name && p.name === line.name)
-        );
-        if (!product) continue;
-        const stockField = rec.warehouse === '總倉' ? 'mainStock' : 'consignStock';
-        const afterReversal = (Number(product[stockField]) || 0) - (Number(line.qty) || 0);
-        if (afterReversal < 0) {
-          alert(`無法刪除：商品「${product.name}」目前庫存不足以扣回本張入庫單的數量。請先核對後續出庫／銷貨紀錄，再進行庫存調整。`);
-          return;
-        }
-      }
+      // 本系統允許負庫存，因此刪除入庫單時不阻擋負數；回沖後可低於 0。
 
       if (!confirm(`確定刪除入庫單「${docNo}」？系統將同步扣回${rec.warehouse} ${rec.totalQty} 件庫存。`)) return;
 
