@@ -1086,8 +1086,12 @@
                   <input type="date" id="invSiDate" value="2026-11-26" class="w-full apple-input p-2.5 font-mono" required />
                 </div>
                 <div>
-                  <label class="block text-slate-700 mb-1">供應商選擇 *</label>
-                  <select id="invSiSupplier" onchange="updateInvSiSupplierBanner()" class="w-full apple-input p-2.5"></select>
+                  <label class="block text-slate-700 mb-1">入庫供應商名稱 *</label>
+                  <input type="text" id="invSiSupplierName" list="invSiSupplierOptions"
+                    oninput="updateInvSiSupplierBanner()" autocomplete="off"
+                    class="w-full apple-input p-2.5" placeholder="輸入或選擇供應商名稱" required />
+                  <datalist id="invSiSupplierOptions"></datalist>
+                  <input type="hidden" id="invSiSupplierId" />
                 </div>
                 <div>
                   <label class="block text-slate-700 mb-1">付款條件 *</label>
@@ -1199,6 +1203,33 @@
           </div>
         </div>
       </section>
+
+          <!-- 整筆入庫單修正視窗 -->
+          <div id="invStockInEditModal" class="hidden fixed inset-0 z-[100] bg-black/50 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto">
+            <div class="max-w-5xl mx-auto my-4 apple-card rounded-2xl border border-emerald-900/15 shadow-2xl">
+              <div class="p-5 border-b border-emerald-900/15 flex justify-between items-center gap-3">
+                <div><h3 class="text-base font-bold text-[#0f2922]">修正整筆入庫單</h3><p id="invSiEditDocLabel" class="text-xs text-slate-600 mt-1"></p></div>
+                <button type="button" onclick="closeInvStockInEditModal()" class="text-slate-600 hover:text-[#0f2922] text-xl">✕</button>
+              </div>
+              <form id="invStockInEditForm" onsubmit="saveInvStockInEdit(event)" class="p-5 space-y-5">
+                <input type="hidden" id="invSiEditDocNo">
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div><label class="block text-slate-700 mb-1">入庫日期 *</label><input type="date" id="invSiEditDate" required class="w-full apple-input p-2.5"></div>
+                  <div><label class="block text-slate-700 mb-1">供應商名稱 *</label><input id="invSiEditSupplierName" list="invSiEditSupplierOptions" autocomplete="off" required class="w-full apple-input p-2.5" placeholder="輸入或選擇供應商"><datalist id="invSiEditSupplierOptions"></datalist><input type="hidden" id="invSiEditSupplierId"></div>
+                  <div><label class="block text-slate-700 mb-1">付款條件 *</label><select id="invSiEditPaymentTerm" class="w-full apple-input p-2.5"><option>月結30天</option><option>月結60天</option><option>寄倉銷售結算</option></select></div>
+                  <div><label class="block text-slate-700 mb-1">入庫倉別 *</label><select id="invSiEditWarehouse" class="w-full apple-input p-2.5"><option>總倉</option><option>寄售倉</option></select></div>
+                </div>
+                <div id="invSiEditSupplierInfo" class="rounded-xl bg-emerald-50 border border-emerald-900/15 p-3 text-xs text-slate-600">請選擇供應商名錄中的公司</div>
+                <div class="flex flex-wrap justify-between items-center gap-2"><div><h4 class="font-bold text-[#0f2922]">入庫品項</h4><p class="text-[11px] text-slate-600">可新增、刪除品項，並修改型號、SKU、品名、數量及進貨單價</p></div><button type="button" onclick="addInvStockInEditRow()" class="apple-btn-secondary px-3 py-2 rounded-lg text-emerald-800">＋ 新增品項</button></div>
+                <div class="overflow-x-auto"><table class="w-full min-w-[760px] text-xs"><thead class="text-slate-600 border-b border-emerald-900/15"><tr><th class="p-2 text-left">型號</th><th class="p-2 text-left">SKU</th><th class="p-2 text-left">產品名稱</th><th class="p-2 text-right">數量</th><th class="p-2 text-right">單價</th><th class="p-2 text-right">小計</th><th></th></tr></thead><tbody id="invSiEditRowsBody"></tbody></table></div>
+                <div class="flex flex-wrap justify-between items-center gap-4 border-t border-emerald-900/15 pt-3"><div class="text-xs text-slate-700">總數量：<b id="invSiEditTotalQty" class="text-emerald-800">0</b>　總金額：<b id="invSiEditTotalAmount" class="text-emerald-700">NT$ 0</b></div><div class="flex gap-2"><button type="button" onclick="closeInvStockInEditModal()" class="apple-btn-secondary px-4 py-2 rounded-xl">取消</button><button type="submit" class="apple-btn-primary px-5 py-2 rounded-xl text-[#0f2922] font-semibold">儲存整筆修正</button></div></div>
+                <p id="invSiEditApWarning" class="hidden text-amber-700 text-[11px]">注意：此入庫單已轉請款。修正入庫資料不會自動改寫既有請款單，請另行核對請款資料。</p>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+
 
       <!-- TAB 7: CHANNELS -->
       <section id="page-channels" class="hidden space-y-5">
@@ -2006,25 +2037,38 @@
           }));
         }
 
-        const { data: pData, error: pErr } = await supabaseClient.from('products').select('*');
-        if (!pErr && pData && pData.length > 0) {
+        const { data: siData, error: siErr } = await supabaseClient
+          .from('stock_ins').select('*').order('stock_in_date', { ascending: false });
+        if (!siErr && Array.isArray(siData)) {
+          DB_STOCK_IN = siData.map(r => ({
+            docNo: r.doc_no,
+            date: r.stock_in_date,
+            supplierId: r.vendor_id,
+            supplier: r.vendor_name || DB_SUPPLIERS.find(v => v.id === r.vendor_id)?.companyName || '',
+            paymentTerm: r.payment_term,
+            warehouse: r.warehouse,
+            items: Array.isArray(r.items) ? r.items : [],
+            totalQty: Number(r.total_qty) || 0,
+            totalAmount: Number(r.total_amount) || 0,
+            apStatus: r.ap_status || 'pending',
+            apVoucherNo: r.ap_voucher_no || null
+          }));
+        } else if (siErr && siErr.code !== '42P01') {
+          console.warn('讀取 Supabase stock_ins 失敗：', siErr.message);
+        }
+
+        const { data: pData } = await supabaseClient.from('products').select('*');
+        if (pData && pData.length > 0) {
           DB_PRODUCTS = pData.map(p => ({
-            id: p.id,
-            sku: p.sku || '',
-            model: p.model || '',
-            barcode: p.barcode || '',
-            name: p.name || '',
-            cost: Number(p.cost ?? p.purchase_cost ?? 0),
-            purchaseCost: Number(p.purchaseCost ?? p.purchase_cost ?? p.cost ?? 0),
-            salesCost: Number(p.salesCost ?? p.sales_cost ?? p.cost ?? 0),
-            price: Number(p.price ?? 0),
+            ...p,
+            purchaseCost: p.purchaseCost ?? p.purchase_cost ?? p.cost ?? 0,
+            salesCost: p.salesCost ?? p.sales_cost ?? p.cost ?? 0,
+            price: p.price ?? ((p.cost || 0) * 2),
             category: p.category || '一般商品',
             supplier: p.supplier || p.supplier_name || '未指定供應商',
-            defaultWarehouse: p.defaultWarehouse || p.default_warehouse || '總倉',
             mainStock: Number(p.mainStock ?? p.main_stock ?? 0),
             consignStock: Number(p.consignStock ?? p.consign_stock ?? 0),
-            status: p.status || 'active',
-            updatedAt: p.updatedAt || p.updated_at || ''
+            status: p.status || 'active'
           }));
         }
 
@@ -2121,37 +2165,50 @@
     }
 
     function syncInvSupplierSelects() {
-      const opts = DB_SUPPLIERS.length > 0
-        ? DB_SUPPLIERS.map(s => `<option value="${s.companyName}">${s.companyName} (${s.taxId})</option>`).join('')
-        : `<option value="未指定供應商">尚未建立供應商</option>`;
+      const opts = DB_SUPPLIERS.map(s =>
+        `<option value="${String(s.companyName || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"></option>`
+      ).join('');
+      const dataList = document.getElementById('invSiSupplierOptions');
+      if (dataList) dataList.innerHTML = opts;
+
       const prdSel = document.getElementById('invPrdSupplier');
-      const siSel = document.getElementById('invSiSupplier');
       if (prdSel) {
         const prevPrd = prdSel.value;
-        prdSel.innerHTML = opts;
+        prdSel.innerHTML = DB_SUPPLIERS.length
+          ? DB_SUPPLIERS.map(s => `<option value="${String(s.companyName).replace(/"/g, '&quot;')}">${s.companyName} (${s.taxId})</option>`).join('')
+          : '<option value="">尚未建立供應商</option>';
         if (prevPrd && DB_SUPPLIERS.some(s => s.companyName === prevPrd)) prdSel.value = prevPrd;
       }
-      if (siSel) {
-        const prevSi = siSel.value;
-        siSel.innerHTML = opts;
-        if (prevSi && DB_SUPPLIERS.some(s => s.companyName === prevSi)) siSel.value = prevSi;
+
+      const supplierInput = document.getElementById('invSiSupplierName');
+      if (supplierInput && !supplierInput.value && DB_SUPPLIERS.length === 1) {
+        supplierInput.value = DB_SUPPLIERS[0].companyName;
       }
       updateInvSiSupplierBanner();
     }
 
     function updateInvSiSupplierBanner() {
-      const sel = document.getElementById('invSiSupplier');
-      if (!sel) return;
-      const sup = DB_SUPPLIERS.find(s => s.companyName === sel.value);
+      const input = document.getElementById('invSiSupplierName');
+      const idField = document.getElementById('invSiSupplierId');
+      if (!input) return;
+      const typedName = input.value.trim();
+      const sup = getSelectedInvSupplier();
+
       if (!sup) {
-        document.getElementById('invSiSupName').innerText = '—';
+        if (idField) idField.value = '';
+        document.getElementById('invSiSupName').innerText = typedName || '—';
         document.getElementById('invSiSupTax').innerText = '統編：—';
-        document.getElementById('invSiSupContact').innerText = '聯絡窗口：尚未選擇或供應商已移除';
+        document.getElementById('invSiSupContact').innerText = typedName
+          ? '尚未與供應商名錄配對，請選擇名錄中的正式名稱'
+          : '請輸入或選擇供應商名錄中的公司名稱';
         return;
       }
+
+      if (idField) idField.value = sup.id;
       document.getElementById('invSiSupName').innerText = sup.companyName;
       document.getElementById('invSiSupTax').innerText = `統編：${sup.taxId}`;
-      document.getElementById('invSiSupContact').innerText = `聯絡窗口：${sup.contactName} · 電話：${sup.phone} · 地址：${sup.address}`;
+      document.getElementById('invSiSupContact').innerText =
+        `聯絡窗口：${sup.contactName} · 電話：${sup.phone} · 地址：${sup.address}`;
     }
 
     function appendInvSupTag(tag) {
@@ -2920,10 +2977,44 @@
       }
     }
 
-    function submitInvStockIn(e) {
+    function getSelectedInvSupplier() {
+      const name = (document.getElementById('invSiSupplierName')?.value || '').trim();
+      return DB_SUPPLIERS.find(s => s.companyName.trim() === name) || null;
+    }
+
+    function updateInvSiSupplierBanner() {
+      const input = document.getElementById('invSiSupplierName');
+      const idField = document.getElementById('invSiSupplierId');
+      if (!input) return;
+      const typedName = input.value.trim();
+      const sup = getSelectedInvSupplier();
+
+      if (!sup) {
+        if (idField) idField.value = '';
+        document.getElementById('invSiSupName').innerText = typedName || '—';
+        document.getElementById('invSiSupTax').innerText = '統編：—';
+        document.getElementById('invSiSupContact').innerText = typedName
+          ? '尚未與供應商名錄配對，請選擇名錄中的正式名稱'
+          : '請輸入或選擇供應商名錄中的公司名稱';
+        return;
+      }
+
+      if (idField) idField.value = sup.id;
+      document.getElementById('invSiSupName').innerText = sup.companyName;
+      document.getElementById('invSiSupTax').innerText = `統編：${sup.taxId}`;
+      document.getElementById('invSiSupContact').innerText =
+        `聯絡窗口：${sup.contactName} · 電話：${sup.phone} · 地址：${sup.address}`;
+    }
+
+    async function submitInvStockIn(e) {
       e.preventDefault();
       const date = document.getElementById('invSiDate').value;
-      const supplier = document.getElementById('invSiSupplier').value;
+      const selectedSupplier = getSelectedInvSupplier();
+      if (!selectedSupplier) {
+        return alert('請輸入並從供應商名錄選擇有效的供應商名稱；尚未建檔者請先至「供應商檔案建立」新增。');
+      }
+      const supplier = selectedSupplier.companyName;
+      const supplierId = selectedSupplier.id;
       const paymentTerm = document.getElementById('invSiPaymentTerm').value;
       const warehouse = document.getElementById('invSiWarehouse').value;
 
@@ -2950,11 +3041,33 @@
 
       const docNo = `IN-${date.replace(/-/g, '')}-${String(DB_STOCK_IN.length + 1).padStart(3, '0')}`;
       const record = {
-        docNo, date, supplier, paymentTerm, warehouse, items, totalQty, totalAmount,
+        docNo, date, supplier, supplierId, paymentTerm, warehouse, items, totalQty, totalAmount,
         apStatus: 'pending', apVoucherNo: null
       };
 
+      const cloudPayload = {
+        doc_no: docNo,
+        stock_in_date: date,
+        vendor_id: supplierId,
+        vendor_name: supplier,
+        payment_term: paymentTerm,
+        warehouse,
+        items,
+        total_qty: totalQty,
+        total_amount: totalAmount,
+        ap_status: 'pending',
+        ap_voucher_no: null
+      };
+
+      const { error: saveError } = await supabaseClient.from('stock_ins').insert([cloudPayload]);
+      if (saveError) {
+        console.error('入庫單寫入 Supabase 失敗：', saveError);
+        return alert('入庫單尚未過帳，雲端寫入失敗：' + saveError.message +
+          '\\n請確認已建立 stock_ins 資料表及 RLS 權限。');
+      }
+
       applyInvStockInDelta(record, +1);
+      await persistInvProductStocksToCloud();
       DB_STOCK_IN.unshift(record);
 
       document.getElementById('invStockInRowsBody').innerHTML = '';
@@ -2989,37 +3102,37 @@
         const isMain = rec.warehouse === '總倉';
         const isBilled = rec.apStatus === 'billed';
         const itemsHtml = rec.items.map(it =>
-          `<div>• <span class="font-mono text-emerald-800">${it.sku || it.model || 'SKU'}</span> ${it.name} <b class="text-[#0f2922]">×${it.qty}</b>${it.price ? ` ($${Number(it.price).toLocaleString()})` : ''}</div>`
+          `<div>• <span class="font-mono text-sky-300">${it.sku || it.model || 'SKU'}</span> ${it.name} <b class="text-white">×${it.qty}</b>${it.price ? ` ($${Number(it.price).toLocaleString()})` : ''}</div>`
         ).join('');
 
         return `
-          <tr class="hover:bg-emerald-900/[0.03] transition align-top">
+          <tr class="hover:bg-white/[0.03] transition align-top">
             <td class="p-3.5 font-mono">
-              <div class="font-bold text-emerald-800">${rec.docNo}</div>
-              <div class="text-[11px] text-slate-600 mt-0.5">${rec.date}</div>
+              <div class="font-bold text-sky-300">${rec.docNo}</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${rec.date}</div>
             </td>
             <td class="p-3.5 max-w-[190px]">
-              <div class="font-medium text-[#0f2922] truncate">${rec.supplier}</div>
-              <span class="inline-block mt-1 text-[11px] px-2 py-0.5 rounded bg-white/10 text-slate-700">${rec.paymentTerm}</span>
+              <div class="font-medium text-white truncate">${rec.supplier}</div>
+              <span class="inline-block mt-1 text-[11px] px-2 py-0.5 rounded bg-white/10 text-slate-300">${rec.paymentTerm}</span>
             </td>
             <td class="p-3.5 text-center">
-              <span class="px-2.5 py-1 rounded-lg text-[11px] font-semibold ${isMain ? 'bg-emerald-600/15 text-emerald-800' : 'bg-amber-500/20 text-amber-800'}">${rec.warehouse}</span>
+              <span class="px-2.5 py-1 rounded-lg text-[11px] font-semibold ${isMain ? 'bg-sky-500/20 text-sky-300' : 'bg-amber-500/20 text-amber-300'}">${rec.warehouse}</span>
             </td>
             <td class="p-3.5 space-y-1">${itemsHtml}</td>
             <td class="p-3.5 text-right font-mono">
-              <div class="font-bold text-emerald-800">+${rec.totalQty} 件</div>
-              <div class="text-emerald-800 mt-0.5">NT$ ${Number(rec.totalAmount || 0).toLocaleString()}</div>
+              <div class="font-bold text-sky-300">+${rec.totalQty} 件</div>
+              <div class="text-emerald-400 mt-0.5">NT$ ${Number(rec.totalAmount || 0).toLocaleString()}</div>
             </td>
             <td class="p-3.5 text-center">
               ${isBilled
-                ? `<span class="px-2.5 py-1 rounded-full text-[11px] bg-purple-500/20 text-teal-700 font-semibold">已轉請款 (${rec.apVoucherNo})</span>`
-                : `<span class="px-2.5 py-1 rounded-full text-[11px] bg-amber-500/15 text-amber-800 font-semibold">待請款</span>`}
+                ? `<span class="px-2.5 py-1 rounded-full text-[11px] bg-purple-500/20 text-purple-300 font-semibold">已轉請款 (${rec.apVoucherNo})</span>`
+                : `<span class="px-2.5 py-1 rounded-full text-[11px] bg-amber-500/15 text-amber-300 font-semibold">待請款</span>`}
             </td>
             <td class="p-3.5 text-right">
               <div class="inline-flex items-center gap-1.5 flex-wrap justify-end">
-                <button type="button" onclick="adjustInvStockInQty('${rec.docNo}')" class="apple-btn-secondary px-2.5 py-1 rounded-lg text-emerald-800">修正</button>
-                <button type="button" onclick="openInvApModal('${rec.docNo}')" class="apple-btn-secondary px-2.5 py-1 rounded-lg text-teal-700 font-semibold">${isBilled ? '檢視請款單' : '轉進貨單請款'}</button>
-                <button type="button" onclick="deleteInvStockIn('${rec.docNo}')" class="apple-btn-secondary px-2.5 py-1 rounded-lg text-rose-600">刪除</button>
+                <button type="button" onclick="adjustInvStockInQty('${rec.docNo}')" class="apple-btn-secondary px-2.5 py-1 rounded-lg text-sky-300">修正</button>
+                <button type="button" onclick="openInvApModal('${rec.docNo}')" class="apple-btn-secondary px-2.5 py-1 rounded-lg text-purple-300 font-semibold">${isBilled ? '檢視請款單' : '轉進貨單請款'}</button>
+                <button type="button" onclick="deleteInvStockIn('${rec.docNo}')" class="apple-btn-secondary px-2.5 py-1 rounded-lg text-rose-400">刪除</button>
               </div>
             </td>
           </tr>
@@ -3046,12 +3159,188 @@
       alert(`已修正「${docNo}」數量並自動同步調整${rec.warehouse}庫存！`);
     }
 
-    function deleteInvStockIn(docNo) {
+    function openInvStockInEditModal(docNo) {
+      const rec = DB_STOCK_IN.find(r => r.docNo === docNo);
+      if (!rec) return;
+      document.getElementById('invSiEditDocNo').value = rec.docNo;
+      document.getElementById('invSiEditDocLabel').innerText = `${rec.docNo}｜目前 ${rec.date}｜${rec.supplier}`;
+      document.getElementById('invSiEditDate').value = rec.date || '';
+      document.getElementById('invSiEditSupplierName').value = rec.supplier || '';
+      document.getElementById('invSiEditSupplierId').value = rec.supplierId || '';
+      document.getElementById('invSiEditPaymentTerm').value = rec.paymentTerm || '月結30天';
+      document.getElementById('invSiEditWarehouse').value = rec.warehouse || '總倉';
+      document.getElementById('invSiEditSupplierOptions').innerHTML = DB_SUPPLIERS.map(v => `<option value="${invEditEscape(v.companyName)}"></option>`).join('');
+      document.getElementById('invSiEditSupplierName').oninput = updateInvStockInEditSupplierInfo;
+      document.getElementById('invSiEditRowsBody').innerHTML = '';
+      (rec.items || []).forEach(it => addInvStockInEditRow(it));
+      if (!rec.items?.length) addInvStockInEditRow();
+      document.getElementById('invSiEditApWarning').classList.toggle('hidden', rec.apStatus !== 'billed');
+      updateInvStockInEditSupplierInfo();
+      document.getElementById('invStockInEditModal').classList.remove('hidden');
+      recalcInvStockInEditSummary();
+    }
+
+    function closeInvStockInEditModal() {
+      document.getElementById('invStockInEditModal').classList.add('hidden');
+    }
+
+    function updateInvStockInEditSupplierInfo() {
+      const name = document.getElementById('invSiEditSupplierName').value.trim();
+      const sup = DB_SUPPLIERS.find(v => v.companyName.trim() === name);
+      document.getElementById('invSiEditSupplierId').value = sup?.id || '';
+      document.getElementById('invSiEditSupplierInfo').innerText = sup
+        ? `統編：${sup.taxId || '—'}｜聯絡人：${sup.contactName || '—'}｜電話：${sup.phone || '—'}｜地址：${sup.address || '—'}`
+        : '尚未與供應商名錄配對，請輸入並選擇名錄中的正式供應商名稱。';
+    }
+
+    function addInvStockInEditRow(prefill = {}) {
+      const tbody = document.getElementById('invSiEditRowsBody');
+      const tr = document.createElement('tr');
+      tr.className = 'inv-si-edit-row border-b border-white/[0.06]';
+      tr.innerHTML = `
+        <td class="p-1.5"><input class="w-32 apple-input p-2 inv-edit-model" value="${invEditEscape(prefill.model || '')}" placeholder="型號"></td>
+        <td class="p-1.5"><input class="w-32 apple-input p-2 inv-edit-sku" value="${invEditEscape(prefill.sku || '')}" placeholder="SKU"></td>
+        <td class="p-1.5"><input class="w-full apple-input p-2 inv-edit-name" value="${invEditEscape(prefill.name || '')}" placeholder="產品名稱"></td>
+        <td class="p-1.5"><input type="number" min="1" step="1" class="w-20 apple-input p-2 text-right inv-edit-qty" value="${prefill.qty ?? 1}"></td>
+        <td class="p-1.5"><input type="number" min="0" step="0.01" class="w-24 apple-input p-2 text-right inv-edit-price" value="${prefill.price ?? ''}" placeholder="單價"></td>
+        <td class="p-2 text-right text-emerald-300 inv-edit-sub">—</td>
+        <td class="p-1.5 text-center"><button type="button" class="text-rose-400 inv-edit-remove">✕</button></td>`;
+      const recalc = recalcInvStockInEditSummary;
+      ['.inv-edit-qty','.inv-edit-price'].forEach(sel => tr.querySelector(sel).addEventListener('input', recalc));
+      const tryMatch = () => {
+        const model = tr.querySelector('.inv-edit-model').value.trim().toLowerCase();
+        const sku = tr.querySelector('.inv-edit-sku').value.trim().toLowerCase();
+        const p = DB_PRODUCTS.find(x => (model && x.model?.toLowerCase() === model) || (sku && x.sku?.toLowerCase() === sku));
+        if (p) {
+          if (!tr.querySelector('.inv-edit-name').value.trim()) tr.querySelector('.inv-edit-name').value = p.name || '';
+          if (!tr.querySelector('.inv-edit-model').value.trim()) tr.querySelector('.inv-edit-model').value = p.model || '';
+          if (!tr.querySelector('.inv-edit-sku').value.trim()) tr.querySelector('.inv-edit-sku').value = p.sku || '';
+          if (!tr.querySelector('.inv-edit-price').value.trim()) tr.querySelector('.inv-edit-price').value = p.purchaseCost ?? p.cost ?? '';
+        }
+        recalc();
+      };
+      tr.querySelector('.inv-edit-model').addEventListener('input', tryMatch);
+      tr.querySelector('.inv-edit-sku').addEventListener('input', tryMatch);
+      tr.querySelector('.inv-edit-remove').addEventListener('click', () => { tr.remove(); recalc(); });
+      tbody.appendChild(tr);
+      recalc();
+    }
+
+    function recalcInvStockInEditSummary() {
+      let qty = 0, amount = 0;
+      document.querySelectorAll('#invSiEditRowsBody .inv-si-edit-row').forEach(tr => {
+        const q = Number(tr.querySelector('.inv-edit-qty').value) || 0;
+        const p = tr.querySelector('.inv-edit-price').value.trim() === '' ? null : Number(tr.querySelector('.inv-edit-price').value);
+        qty += q;
+        if (p !== null && Number.isFinite(p)) amount += q * p;
+        tr.querySelector('.inv-edit-sub').innerText = p === null ? '—' : `NT$ ${(q*p).toLocaleString()}`;
+      });
+      document.getElementById('invSiEditTotalQty').innerText = qty.toLocaleString();
+      document.getElementById('invSiEditTotalAmount').innerText = `NT$ ${amount.toLocaleString()}`;
+    }
+
+    async function saveInvStockInEdit(e) {
+      e.preventDefault();
+      const docNo = document.getElementById('invSiEditDocNo').value;
+      const oldRec = DB_STOCK_IN.find(r => r.docNo === docNo);
+      if (!oldRec) return alert('找不到原入庫單，請重新整理後再試。');
+      const supplierName = document.getElementById('invSiEditSupplierName').value.trim();
+      const supplier = DB_SUPPLIERS.find(v => v.companyName.trim() === supplierName);
+      if (!supplier) return alert('供應商必須從供應商名錄選擇，不能只輸入未建檔名稱。');
+      const date = document.getElementById('invSiEditDate').value;
+      const paymentTerm = document.getElementById('invSiEditPaymentTerm').value;
+      const warehouse = document.getElementById('invSiEditWarehouse').value;
+      if (!date) return alert('請選擇入庫日期。');
+
+      const items = [];
+      for (const tr of document.querySelectorAll('#invSiEditRowsBody .inv-si-edit-row')) {
+        const model = tr.querySelector('.inv-edit-model').value.trim();
+        const sku = tr.querySelector('.inv-edit-sku').value.trim().toUpperCase();
+        const name = tr.querySelector('.inv-edit-name').value.trim();
+        const qty = Number(tr.querySelector('.inv-edit-qty').value);
+        const priceText = tr.querySelector('.inv-edit-price').value.trim();
+        const price = priceText === '' ? null : Number(priceText);
+        if (!model && !sku && !name) continue;
+        if (!name || !Number.isInteger(qty) || qty <= 0 || (price !== null && (!Number.isFinite(price) || price < 0))) {
+          return alert('請檢查每筆品項：產品名稱必填、數量須為正整數、單價不可小於 0。');
+        }
+        items.push({ model, sku, name, qty, price });
+      }
+      if (!items.length) return alert('至少需要一筆有效入庫品項。');
+
+      const totalQty = items.reduce((sum, it) => sum + it.qty, 0);
+      const totalAmount = items.reduce((sum, it) => sum + (it.price === null ? 0 : it.qty * it.price), 0);
+      const updated = { ...oldRec, date, supplier: supplier.companyName, supplierId: supplier.id, paymentTerm, warehouse, items, totalQty, totalAmount };
+      const cloudPayload = {
+        stock_in_date: date, vendor_id: supplier.id, vendor_name: supplier.companyName,
+        payment_term: paymentTerm, warehouse, items, total_qty: totalQty, total_amount: totalAmount
+      };
+
+      // 先計算新舊入庫單的庫存差額；若後續出庫已使用該批庫存，不允許把庫存沖成負數。
+      const stockChanges = new Map();
+      const collectStockChange = (record, sign) => {
+        (record.items || []).forEach(line => {
+          const product = DB_PRODUCTS.find(p =>
+            (line.sku && p.sku && p.sku.toUpperCase() === line.sku.toUpperCase()) ||
+            (line.model && p.model && p.model.toLowerCase() === line.model.toLowerCase()) ||
+            p.name === line.name
+          );
+          if (!product) return;
+          const field = record.warehouse === '總倉' ? 'mainStock' : 'consignStock';
+          const key = `${product.id}::${field}`;
+          const entry = stockChanges.get(key) || { product, field, delta: 0 };
+          entry.delta += (Number(line.qty) || 0) * sign;
+          stockChanges.set(key, entry);
+        });
+      };
+      collectStockChange(oldRec, -1);
+      collectStockChange(updated, +1);
+      for (const change of stockChanges.values()) {
+        const nextQty = (Number(change.product[change.field]) || 0) + change.delta;
+        if (nextQty < 0) {
+          return alert(`無法修正：商品「${change.product.name}」的現有庫存不足以沖回原入庫數量。請先確認後續出庫/銷貨紀錄，再進行庫存調整。`);
+        }
+      }
+
+      const { error } = await supabaseClient.from('stock_ins').update(cloudPayload).eq('doc_no', docNo);
+      if (error) {
+        console.error('整筆入庫單更新失敗：', error);
+        return alert('雲端更新失敗，庫存尚未調整：' + error.message);
+      }
+
+      stockChanges.forEach(change => {
+        change.product[change.field] = (Number(change.product[change.field]) || 0) + change.delta;
+      });
+      Object.assign(oldRec, updated);
+      await persistInvProductStocksToCloud();
+      if (oldRec.apVoucherNo) {
+        const voucher = DB_AP_VOUCHERS.find(v => v.voucherNo === oldRec.apVoucherNo);
+        if (voucher) voucher.supplier = updated.supplier;
+      }
+      closeInvStockInEditModal();
+      renderInvProductTable();
+      renderInvStockInHistory();
+      updateInvBadges();
+      alert(`入庫單「${docNo}」已完成整筆修正，${warehouse}庫存已依新明細重新計算。`);
+    }
+
+    async function adjustInvStockInQty(docNo) {
+      // 舊版按鈕名稱保留相容；現在改為開啟整筆入庫單編輯視窗。
+      openInvStockInEditModal(docNo);
+    }
+
+    async function deleteInvStockIn(docNo) {
       const rec = DB_STOCK_IN.find(r => r.docNo === docNo);
       if (!rec) return;
       if (!confirm(`確定刪除入庫單「${docNo}」？系統將同步扣回${rec.warehouse} ${rec.totalQty} 件庫存。`)) return;
       applyInvStockInDelta(rec, -1);
+      await persistInvProductStocksToCloud();
       if (rec.apVoucherNo) DB_AP_VOUCHERS = DB_AP_VOUCHERS.filter(v => v.voucherNo !== rec.apVoucherNo);
+      const { error } = await supabaseClient.from('stock_ins').delete().eq('doc_no', docNo);
+      if (error) {
+        console.error('刪除雲端入庫單失敗：', error);
+        return alert('雲端刪除失敗，為避免本機與雲端資料不一致，請先重新整理確認：' + error.message);
+      }
       DB_STOCK_IN = DB_STOCK_IN.filter(r => r.docNo !== docNo);
       updateInvBadges();
       renderInvProductTable();
