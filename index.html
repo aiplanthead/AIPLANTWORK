@@ -3140,23 +3140,15 @@
       }).join('');
     }
 
-    function adjustInvStockInQty(docNo) {
-      const rec = DB_STOCK_IN.find(r => r.docNo === docNo);
-      if (!rec || !rec.items[0]) return;
-      const newQtyStr = prompt(`修正入庫單【${docNo}】首項「${rec.items[0].name}」入庫數量（目前：${rec.items[0].qty}）：`, rec.items[0].qty);
-      if (newQtyStr === null) return;
-      const newQty = parseInt(newQtyStr, 10);
-      if (isNaN(newQty) || newQty <= 0) return alert('請輸入大於 0 的有效整數數量！');
-
-      applyInvStockInDelta(rec, -1);
-      rec.items[0].qty = newQty;
-      rec.totalQty = rec.items.reduce((s, x) => s + Number(x.qty || 0), 0);
-      rec.totalAmount = rec.items.reduce((s, x) => s + ((Number(x.qty) || 0) * (Number(x.price) || 0)), 0);
-      applyInvStockInDelta(rec, +1);
-
-      renderInvProductTable();
-      renderInvStockInHistory();
-      alert(`已修正「${docNo}」數量並自動同步調整${rec.warehouse}庫存！`);
+    // 編輯入庫單時，將供應商名稱及品項欄位安全地放入 HTML attribute。
+    function invEditEscape(value) {
+      return String(value ?? '').replace(/[&<>"']/g, ch => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      }[ch]));
     }
 
     function openInvStockInEditModal(docNo) {
