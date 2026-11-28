@@ -1220,6 +1220,7 @@
                   <div><label class="block text-slate-700 mb-1">入庫倉別 *</label><select id="invSiEditWarehouse" class="w-full apple-input p-2.5"><option>總倉</option><option>寄售倉</option></select></div>
                 </div>
                 <div id="invSiEditSupplierInfo" class="rounded-xl bg-emerald-50 border border-emerald-900/15 p-3 text-xs text-slate-600">請選擇供應商名錄中的公司</div>
+                <div><label for="invSiEditReason" class="block text-slate-700 mb-1">本次修正原因 *</label><input id="invSiEditReason" required class="w-full apple-input p-2.5" placeholder="例如：原入庫數量登打錯誤"></div>
                 <div class="flex flex-wrap justify-between items-center gap-2"><div><h4 class="font-bold text-[#0f2922]">入庫品項</h4><p class="text-[11px] text-slate-600">可新增、刪除品項，並修改型號、SKU、品名、數量及進貨單價</p></div><button type="button" onclick="addInvStockInEditRow()" class="apple-btn-secondary px-3 py-2 rounded-lg text-emerald-800">＋ 新增品項</button></div>
                 <div class="overflow-x-auto"><table class="w-full min-w-[760px] text-xs"><thead class="text-slate-600 border-b border-emerald-900/15"><tr><th class="p-2 text-left">型號</th><th class="p-2 text-left">SKU</th><th class="p-2 text-left">產品名稱</th><th class="p-2 text-right">數量</th><th class="p-2 text-right">單價</th><th class="p-2 text-right">小計</th><th></th></tr></thead><tbody id="invSiEditRowsBody"></tbody></table></div>
                 <div class="flex flex-wrap justify-between items-center gap-4 border-t border-emerald-900/15 pt-3"><div class="text-xs text-slate-700">總數量：<b id="invSiEditTotalQty" class="text-emerald-800">0</b>　總金額：<b id="invSiEditTotalAmount" class="text-emerald-700">NT$ 0</b></div><div class="flex gap-2"><button type="button" onclick="closeInvStockInEditModal()" class="apple-btn-secondary px-4 py-2 rounded-xl">取消</button><button type="submit" class="apple-btn-primary px-5 py-2 rounded-xl text-[#0f2922] font-semibold">儲存整筆修正</button></div></div>
@@ -3026,18 +3027,53 @@
         `聯絡窗口：${sup.contactName} · 電話：${sup.phone} · 地址：${sup.address}`;
     }
 
+    async function callInvStockInRpc(name, args, actionLabel) {
+      const { data, error } = await supabaseClient.rpc(name, args);
+      if (error) {
+        console.error(`${actionLabel}失敗：`, error);
+        throw new Error(error.message || `${actionLabel}失敗`);
+      }
+      if (data && data.ok === false) throw new Error(data.message || `${actionLabel}失敗`);
+      return data;
+    }
+
+    function getInvStockInPayload(record) {
+      return {
+        doc_no: record.docNo,
+        stock_in_date: record.date,
+        vendor_id: record.supplierId,
+        vendor_name: record.supplier,
+        payment_term: record.paymentTerm,
+        warehouse: record.warehouse,
+        items: record.items,
+        total_qty: record.totalQty,
+        total_amount: record.totalAmount,
+        ap_status: record.apStatus || 'pending',
+        ap_voucher_no: record.apVoucherNo || null
+      };
+    }
+
+    function findInvProductForStockLine(line) {
+      const pid = line.product_id || line.productId;
+      const byId = DB_PRODUCTS.find(p => pid && String(p.id) === String(pid));
+      if (byId) return byId;
+      // 若輸入了 SKU/型號，就必須以識別碼配對；不可在配對失敗時退回舊品名誤認商品。
+      if (line.sku) return DB_PRODUCTS.find(p => p.sku && p.sku.toUpperCase() === String(line.sku).toUpperCase()) || null;
+      if (line.model) return DB_PRODUCTS.find(p => p.model && p.model.toLowerCase() === String(line.model).toLowerCase()) || null;
+      return line.name ? DB_PRODUCTS.find(p => p.name === line.name) || null : null;
+    }
+
     async function submitInvStockIn(e) {
       e.preventDefault();
+      const form = document.getElementById('invStockInForm');
+      const submitBtn = form?.querySelector('button[type="submit"]');
+      if (submitBtn?.disabled) return;
       const date = document.getElementById('invSiDate').value;
       const selectedSupplier = getSelectedInvSupplier();
-      if (!selectedSupplier) {
-        return alert('請輸入並從供應商名錄選擇有效的供應商名稱；尚未建檔者請先至「供應商檔案建立」新增。');
-      }
-      const supplier = selectedSupplier.companyName;
-      const supplierId = selectedSupplier.id;
+      if (!date) return alert('請選擇入庫日期。');
+      if (!selectedSupplier) return alert('請輸入並從供應商名錄選擇有效的供應商名稱；尚未建檔者請先建立供應商資料。');
       const paymentTerm = document.getElementById('invSiPaymentTerm').value;
       const warehouse = document.getElementById('invSiWarehouse').value;
-
       const items = [];
       let totalQty = 0, totalAmount = 0;
 
@@ -3045,59 +3081,41 @@
         const model = tr.querySelector('.inv-si-model').value.trim();
         const sku = tr.querySelector('.inv-si-sku').value.trim().toUpperCase();
         const name = tr.querySelector('.inv-si-name').value.trim();
-        const qty = parseInt(tr.querySelector('.inv-si-qty').value, 10);
-        const priceStr = tr.querySelector('.inv-si-price').value.trim();
-        const price = priceStr !== '' ? parseFloat(priceStr) : null;
-
+        const qty = Number(tr.querySelector('.inv-si-qty').value);
+        const priceText = tr.querySelector('.inv-si-price').value.trim();
+        const price = priceText === '' ? null : Number(priceText);
         if (!model && !sku && !name) continue;
-        if (!name || isNaN(qty) || qty <= 0) return alert('請確認每筆入庫項目皆有產品名稱與大於 0 的數量！');
-
-        items.push({ model, sku, name, qty, price });
+        const product = findInvProductForStockLine({product_id:tr.dataset.productId,sku,model,name});
+        if (!name || !Number.isInteger(qty) || qty <= 0 || (price !== null && (!Number.isFinite(price) || price < 0))) {
+          return alert('請檢查每筆入庫項目：產品名稱必填、數量須為正整數、單價不可小於 0。');
+        }
+        if (!product) return alert(`商品「${name}」無法對應產品主檔，請先建立產品或重新選擇正確 SKU／型號。`);
+        items.push({ product_id:String(product.id), model, sku, name, qty, price });
         totalQty += qty;
-        if (price !== null && !isNaN(price)) totalAmount += qty * price;
+        if (price !== null) totalAmount += qty * price;
       }
+      if (!items.length) return alert('請至少填寫一筆已對應產品主檔的入庫品項！');
 
-      if (items.length === 0) return alert('請至少填寫一筆入庫產品項目！');
-
-      const docNo = `IN-${date.replace(/-/g, '')}-${String(DB_STOCK_IN.length + 1).padStart(3, '0')}`;
-      const record = {
-        docNo, date, supplier, supplierId, paymentTerm, warehouse, items, totalQty, totalAmount,
-        apStatus: 'pending', apVoucherNo: null
-      };
-
-      const cloudPayload = {
-        doc_no: docNo,
-        stock_in_date: date,
-        vendor_id: supplierId,
-        vendor_name: supplier,
-        payment_term: paymentTerm,
-        warehouse,
-        items,
-        total_qty: totalQty,
-        total_amount: totalAmount,
-        ap_status: 'pending',
-        ap_voucher_no: null
-      };
-
-      const { error: saveError } = await supabaseClient.from('stock_ins').insert([cloudPayload]);
-      if (saveError) {
-        console.error('入庫單寫入 Supabase 失敗：', saveError);
-        return alert('入庫單尚未過帳，雲端寫入失敗：' + saveError.message +
-          '\\n請確認已建立 stock_ins 資料表及 RLS 權限。');
+      const docNo = `IN-${date.replace(/-/g, '')}-${Date.now().toString().slice(-6)}`;
+      const record = { docNo, date, supplier:selectedSupplier.companyName, supplierId:String(selectedSupplier.id), paymentTerm, warehouse, items, totalQty, totalAmount, apStatus:'pending', apVoucherNo:null };
+      const payload = getInvStockInPayload(record);
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.dataset.originalText = submitBtn.innerText; submitBtn.innerText = '正在寫入雲端…'; }
+      try {
+        await callInvStockInRpc('save_stock_in_document', {
+          p_doc_no: docNo, p_payload: payload, p_reason: '新增入庫過帳'
+        }, '新增入庫單');
+        await loadDataFromCloud();
+        document.getElementById('invStockInRowsBody').innerHTML = '';
+        addInvStockInRow();
+        updateInvBadges();
+        renderInvProductTable();
+        renderInvStockInHistory();
+        alert(`入庫單「${docNo}」已過帳！庫存與異動紀錄已在同一筆資料庫交易中完成。`);
+      } catch (err) {
+        alert('入庫單未過帳：' + err.message + '\n雲端交易已取消，請修正問題後重試。');
+      } finally {
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.innerText = submitBtn.dataset.originalText || '確認入庫並更新庫存'; }
       }
-
-      await applyInvStockInDelta(record, +1);
-      const stockSynced = await persistInvProductStocksToCloud();
-      DB_STOCK_IN.unshift(record);
-
-      document.getElementById('invStockInRowsBody').innerHTML = '';
-      addInvStockInRow();
-      updateInvBadges();
-      renderInvProductTable();
-      renderInvStockInHistory();
-      alert(stockSynced
-        ? `入庫單「${docNo}」已過帳！${warehouse}庫存 +${totalQty}`
-        : `入庫單「${docNo}」已寫入，但部分商品庫存同步失敗。請重新整理並檢查 Supabase products 權限／欄位。`);
     }
 
     function clearInvSiDateFilter() {
@@ -3177,6 +3195,7 @@
       const rec = DB_STOCK_IN.find(r => r.docNo === docNo);
       if (!rec) return;
       document.getElementById('invSiEditDocNo').value = rec.docNo;
+      document.getElementById('invSiEditReason').value = '';
       document.getElementById('invSiEditDocLabel').innerText = `${rec.docNo}｜目前 ${rec.date}｜${rec.supplier}`;
       document.getElementById('invSiEditDate').value = rec.date || '';
       document.getElementById('invSiEditSupplierName').value = rec.supplier || '';
@@ -3258,6 +3277,9 @@
       const docNo = document.getElementById('invSiEditDocNo').value;
       const oldRec = DB_STOCK_IN.find(r => r.docNo === docNo);
       if (!oldRec) return alert('找不到原入庫單，請重新整理後再試。');
+      if (oldRec.apStatus === 'billed' && !confirm('這張入庫單已轉成請款憑證。此次修正會更新入庫單與庫存異動，但不會自動改寫既有請款憑證。請確認你會另外核對／修正請款資料。是否繼續？')) return;
+      const reason = document.getElementById('invSiEditReason').value.trim();
+      if (!reason) return alert('請填寫本次修正原因，系統才會建立完整異動紀錄。');
       const supplierName = document.getElementById('invSiEditSupplierName').value.trim();
       const supplier = DB_SUPPLIERS.find(v => v.companyName.trim() === supplierName);
       if (!supplier) return alert('供應商必須從供應商名錄選擇，不能只輸入未建檔名稱。');
@@ -3265,7 +3287,6 @@
       const paymentTerm = document.getElementById('invSiEditPaymentTerm').value;
       const warehouse = document.getElementById('invSiEditWarehouse').value;
       if (!date) return alert('請選擇入庫日期。');
-
       const items = [];
       for (const tr of document.querySelectorAll('#invSiEditRowsBody .inv-si-edit-row')) {
         const model = tr.querySelector('.inv-edit-model').value.trim();
@@ -3275,76 +3296,40 @@
         const priceText = tr.querySelector('.inv-edit-price').value.trim();
         const price = priceText === '' ? null : Number(priceText);
         if (!model && !sku && !name) continue;
+        const product = findInvProductForStockLine({product_id:tr.dataset.productId,sku,model,name});
         if (!name || !Number.isInteger(qty) || qty <= 0 || (price !== null && (!Number.isFinite(price) || price < 0))) {
           return alert('請檢查每筆品項：產品名稱必填、數量須為正整數、單價不可小於 0。');
         }
-        items.push({ model, sku, name, qty, price });
+        if (!product) return alert(`商品「${name}」無法對應產品主檔，請先建立產品或修正 SKU／型號。`);
+        items.push({ product_id:String(product.id), model, sku, name, qty, price });
       }
-      if (!items.length) return alert('至少需要一筆有效入庫品項。');
-
+      if (!items.length) return alert('至少需要一筆有效且已對應產品主檔的入庫品項。');
       const totalQty = items.reduce((sum, it) => sum + it.qty, 0);
       const totalAmount = items.reduce((sum, it) => sum + (it.price === null ? 0 : it.qty * it.price), 0);
-      const updated = { ...oldRec, date, supplier: supplier.companyName, supplierId: supplier.id, paymentTerm, warehouse, items, totalQty, totalAmount };
-      const cloudPayload = {
-        stock_in_date: date, vendor_id: supplier.id, vendor_name: supplier.companyName,
-        payment_term: paymentTerm, warehouse, items, total_qty: totalQty, total_amount: totalAmount
-      };
-
-      // 先計算新舊入庫單的庫存差額；若後續出庫已使用該批庫存，不允許把庫存沖成負數。
-      const stockChanges = new Map();
-      const collectStockChange = (record, sign) => {
-        (record.items || []).forEach(line => {
-          const product = DB_PRODUCTS.find(p =>
-            (line.sku && p.sku && p.sku.toUpperCase() === line.sku.toUpperCase()) ||
-            (line.model && p.model && p.model.toLowerCase() === line.model.toLowerCase()) ||
-            p.name === line.name
-          );
-          if (!product) return;
-          const field = record.warehouse === '總倉' ? 'mainStock' : 'consignStock';
-          const key = `${product.id}::${field}`;
-          const entry = stockChanges.get(key) || { product, field, delta: 0 };
-          entry.delta += (Number(line.qty) || 0) * sign;
-          stockChanges.set(key, entry);
-        });
-      };
-      collectStockChange(oldRec, -1);
-      collectStockChange(updated, +1);
-      for (const change of stockChanges.values()) {
-        const nextQty = (Number(change.product[change.field]) || 0) + change.delta;
-        if (nextQty < 0) {
-          return alert(`無法修正：商品「${change.product.name}」的現有庫存不足以沖回原入庫數量。請先確認後續出庫/銷貨紀錄，再進行庫存調整。`);
+      const updated = { ...oldRec, date, supplier:supplier.companyName, supplierId:String(supplier.id), paymentTerm, warehouse, items, totalQty, totalAmount };
+      const payload = getInvStockInPayload(updated);
+      const saveBtn = document.querySelector('#invStockInEditForm button[type="submit"]');
+      if (saveBtn?.disabled) return;
+      if (saveBtn) { saveBtn.disabled = true; saveBtn.dataset.originalText = saveBtn.innerText; saveBtn.innerText = '正在儲存…'; }
+      try {
+        await callInvStockInRpc('save_stock_in_document', {
+          p_doc_no: docNo, p_payload: payload, p_reason: reason
+        }, '整筆入庫單修正');
+        await loadDataFromCloud();
+        if (oldRec.apVoucherNo) {
+          const voucher = DB_AP_VOUCHERS.find(v => v.voucherNo === oldRec.apVoucherNo);
+          if (voucher) voucher.supplier = updated.supplier;
         }
+        closeInvStockInEditModal();
+        renderInvProductTable();
+        renderInvStockInHistory();
+        updateInvBadges();
+        alert(`入庫單「${docNo}」已修正。系統已保存修正前後資料，並以庫存調整紀錄記錄各商品實際差額。`);
+      } catch (err) {
+        alert('修正失敗：' + err.message + '\n資料庫交易已回復，原入庫單與庫存未變更。');
+      } finally {
+        if (saveBtn) { saveBtn.disabled = false; saveBtn.innerText = saveBtn.dataset.originalText || '儲存整筆修正'; }
       }
-
-      const { data: updatedRows, error } = await supabaseClient
-        .from('stock_ins')
-        .update(cloudPayload)
-        .eq('doc_no', docNo)
-        .select('doc_no');
-      if (error) {
-        console.error('整筆入庫單更新失敗：', error);
-        return alert('雲端更新失敗，庫存尚未調整：' + error.message);
-      }
-      if (!Array.isArray(updatedRows) || updatedRows.length === 0) {
-        return alert('Supabase 沒有更新任何入庫紀錄。可能是單號不存在，或 stock_ins 的 UPDATE 權限／RLS Policy 不允許修改；庫存未調整。');
-      }
-
-      stockChanges.forEach(change => {
-        change.product[change.field] = (Number(change.product[change.field]) || 0) + change.delta;
-      });
-      Object.assign(oldRec, updated);
-      const stockSynced = await persistInvProductStocksToCloud();
-      if (oldRec.apVoucherNo) {
-        const voucher = DB_AP_VOUCHERS.find(v => v.voucherNo === oldRec.apVoucherNo);
-        if (voucher) voucher.supplier = updated.supplier;
-      }
-      closeInvStockInEditModal();
-      renderInvProductTable();
-      renderInvStockInHistory();
-      updateInvBadges();
-      alert(stockSynced
-        ? `入庫單「${docNo}」已完成整筆修正，${warehouse}庫存已依新明細重新計算。`
-        : `入庫單「${docNo}」已更新，但部分商品庫存同步失敗。請重新整理並檢查 Supabase products 權限／欄位。`);
     }
 
     async function adjustInvStockInQty(docNo) {
@@ -3353,73 +3338,23 @@
     }
 
     async function deleteInvStockIn(docNo) {
-      const targetDocNo = String(docNo);
-      const rec = DB_STOCK_IN.find(r => String(r.docNo) === targetDocNo);
-      if (!rec) {
-        alert(`找不到入庫單「${targetDocNo}」。請先重新整理頁面，載入最新的雲端紀錄後再試。`);
-        return;
-      }
-      if (!supabaseClient) {
-        alert('Supabase 尚未初始化，無法刪除雲端入庫紀錄。請確認網路與 Supabase 設定。');
-        return;
-      }
-      if (!confirm(`確定刪除入庫單「${targetDocNo}」？系統將同步扣回${rec.warehouse} ${rec.totalQty} 件庫存。`)) return;
-
-      // 先執行 DELETE，不串接 select()；部分 Supabase 權限設定會讓 DELETE 成功但回傳資料受 SELECT 權限影響。
-      let deleteResult;
+      const rec = DB_STOCK_IN.find(r => r.docNo === docNo);
+      if (!rec) return;
+      if (rec.apStatus === 'billed') return alert('此入庫單已轉請款，為避免請款憑證失去來源，不允許直接刪除。請先處理請款憑證。');
+      const reason = prompt(`刪除入庫單「${docNo}」的原因：`, '原入庫單登打錯誤');
+      if (reason === null) return;
+      if (!reason.trim()) return alert('請填寫刪除原因，系統才會建立庫存調整紀錄。');
+      if (!confirm(`確定刪除入庫單「${docNo}」？系統會保留刪除前資料，並建立反向庫存異動紀錄。`)) return;
       try {
-        deleteResult = await supabaseClient
-          .from('stock_ins')
-          .delete()
-          .eq('doc_no', targetDocNo);
+        await callInvStockInRpc('delete_stock_in_document', { p_doc_no:docNo, p_reason:reason.trim() }, '刪除入庫單');
+        await loadDataFromCloud();
+        updateInvBadges();
+        renderInvProductTable();
+        renderInvStockInHistory();
+        alert(`入庫單「${docNo}」已刪除，原始資料與庫存沖回紀錄已保留。`);
       } catch (err) {
-        console.error('刪除雲端入庫單時發生例外：', err);
-        alert('刪除雲端入庫單時發生連線或程式錯誤，庫存未調整：' + (err?.message || String(err)));
-        return;
+        alert('刪除失敗：' + err.message + '\n資料庫交易已回復，入庫單與庫存未變更。');
       }
-      if (deleteResult?.error) {
-        console.error('刪除雲端入庫單失敗：', deleteResult.error);
-        alert('雲端刪除失敗，庫存未調整。請確認 stock_ins 的 DELETE 權限及 RLS Policy：\n' + deleteResult.error.message);
-        return;
-      }
-
-      // DELETE 沒有回傳錯誤不代表一定有刪到資料；再查一次確認該單號是否仍存在。
-      let verifyResult;
-      try {
-        verifyResult = await supabaseClient
-          .from('stock_ins')
-          .select('doc_no')
-          .eq('doc_no', targetDocNo)
-          .limit(1);
-      } catch (err) {
-        console.error('確認入庫單刪除結果時發生例外：', err);
-        alert('Supabase 未回報刪除錯誤，但無法確認單據是否已刪除。為避免庫存重複變動，本次未調整庫存。請重新整理頁面確認單據狀態。');
-        return;
-      }
-      if (verifyResult?.error) {
-        console.error('確認入庫單刪除結果失敗：', verifyResult.error);
-        alert('刪除請求已送出，但無法確認雲端單據是否消失（查詢錯誤：' + verifyResult.error.message + '）。為避免庫存重複變動，本次未調整庫存；請重新整理確認。');
-        return;
-      }
-      if (Array.isArray(verifyResult?.data) && verifyResult.data.length > 0) {
-        alert('Supabase 中仍查得到這張入庫單，因此沒有更新庫存。請檢查 stock_ins 的 DELETE 權限、RLS DELETE Policy，以及 doc_no 是否為正確欄位。');
-        return;
-      }
-
-      // 雲端確認查不到此單號後，才回沖庫存並從畫面移除。
-      await applyInvStockInDelta(rec, -1);
-      DB_STOCK_IN = DB_STOCK_IN.filter(r => String(r.docNo) !== targetDocNo);
-      if (rec.apVoucherNo) {
-        DB_AP_VOUCHERS = DB_AP_VOUCHERS.filter(v => v.voucherNo !== rec.apVoucherNo);
-      }
-      updateInvBadges();
-      renderInvProductTable();
-      renderInvStockInHistory();
-
-      const stockSynced = await persistInvProductStocksToCloud();
-      alert(stockSynced
-        ? `入庫單「${targetDocNo}」已從雲端刪除並從列表移除，庫存已送出雲端同步。建議重新整理後再次確認。`
-        : `入庫單「${targetDocNo}」已從雲端刪除並從列表移除，但部分商品庫存同步失敗。請立即重新整理並檢查 Supabase products 權限／欄位。`);
     }
 
     function openInvApModal(docNo) {
