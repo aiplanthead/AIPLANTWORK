@@ -4174,11 +4174,11 @@ ${err?.message || err}`);
       document.getElementById('dash-end-date').value = dashboardDateISO(end);
       renderDashboardPage();
     }
-    function dashboardOrderDate(o) { return String(o.ship_date || o.shipDate || o.shipped_at || o.shippedAt || '').slice(0, 10); }
+    function dashboardOrderDate(o) { const raw = o.ship_date || o.shipDate || o.shipped_at || o.shippedAt || o.shipped_date || o.shippedDate || o.fulfilled_at || o.fulfilledAt || o.dispatch_date || o.dispatchDate || ''; return String(raw).slice(0, 10); }
     function dashboardCostForItem(it) {
       const p = (DB_PRODUCTS || []).find(x => String(x.id) === String(it.productId || it.product_id || '') || (it.sku && String(x.sku) === String(it.sku)) || (it.model && String(x.model) === String(it.model)));
       const snapshot = it.unitCost ?? it.unit_cost ?? it.costSnapshot ?? it.cost_snapshot ?? it.cost;
-      return Math.max(0, Number(snapshot !== undefined && snapshot !== null && snapshot !== '' ? snapshot : (p?.cost || 0)) || 0);
+      return Math.max(0, Number(snapshot !== undefined && snapshot !== null && snapshot !== '' ? snapshot : (p?.cost ?? p?.purchaseCost ?? p?.purchase_cost ?? p?.salesCost ?? p?.sales_cost ?? 0)) || 0);
     }
     function dashboardSummarize(orders) {
       const out = { gmv: 0, itemCost: 0, shipping: 0, fees: 0, profit: 0, count: 0, paid: 0, unpaid: 0, channels: {}, products: {}, channelProducts: {} };
@@ -4227,8 +4227,21 @@ ${err?.message || err}`);
       const startEl = document.getElementById('dash-start-date'), endEl = document.getElementById('dash-end-date');
       if (!startEl || !endEl) return;
       const now = new Date();
-      if (!startEl.value) startEl.value = dashboardDateISO(new Date(now.getFullYear(), now.getMonth(), 1));
-      if (!endEl.value) endEl.value = dashboardDateISO(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+      if (!startEl.value || !endEl.value) {
+        const datedShipped = (DB_ORDERS || []).filter(o => o.status === '已出貨').map(dashboardOrderDate).filter(Boolean).sort();
+        const monthStart = dashboardDateISO(new Date(now.getFullYear(), now.getMonth(), 1));
+        const monthEnd = dashboardDateISO(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+        const hasCurrentMonthShipments = datedShipped.some(d => d >= monthStart && d <= monthEnd);
+        if (hasCurrentMonthShipments || !datedShipped.length) {
+          if (!startEl.value) startEl.value = monthStart;
+          if (!endEl.value) endEl.value = monthEnd;
+        } else {
+          const latest = new Date(datedShipped[datedShipped.length - 1] + 'T00:00:00');
+          const earliest = new Date(latest); earliest.setDate(earliest.getDate() - 29);
+          if (!startEl.value) startEl.value = dashboardDateISO(earliest);
+          if (!endEl.value) endEl.value = datedShipped[datedShipped.length - 1];
+        }
+      }
       const start = startEl.value, end = endEl.value;
       if (!start || !end || start > end) { document.getElementById('dash-period-caption').innerText = '日期區間無效，請確認起訖日期。'; return; }
       const days = Math.round((new Date(end + 'T00:00:00') - new Date(start + 'T00:00:00')) / 86400000) + 1;
@@ -4248,11 +4261,12 @@ ${err?.message || err}`);
       const comparison = shipped.filter(o => { const d = dashboardOrderDate(o); return d >= compareStart && d <= compareEnd; });
       const cur = dashboardSummarize(inRange), prev = dashboardSummarize(comparison);
       const pct = (a, b) => b ? `${((a - b) / Math.abs(b) * 100) >= 0 ? '+' : ''}${(((a - b) / Math.abs(b)) * 100).toFixed(1)}%` : (a ? '新增' : '—');
+      const shippedWithoutDate = (DB_ORDERS || []).filter(o => o.status === '已出貨' && !dashboardOrderDate(o)).length;
       const legacyCostOrders = inRange.filter(o => (Array.isArray(o.items) ? o.items : []).some(it => it.unitCost == null && it.unit_cost == null && it.costSnapshot == null && it.cost_snapshot == null && it.cost == null));
       const legacyFeeOrders = inRange.filter(o => o.channel_fee_amount_snapshot == null && o.channelFeeAmountSnapshot == null);
       document.getElementById('dash-period-caption').innerText = `統計基準：實際出貨日｜${start} 至 ${end}｜${days} 天｜${cur.count} 筆出貨訂單`;
       const auditNote = document.getElementById('dash-data-quality-note');
-      if (auditNote) auditNote.innerText = (legacyCostOrders.length || legacyFeeOrders.length) ? `資料提醒：所選期間有 ${legacyCostOrders.length} 筆訂單缺少完整商品成本快照、${legacyFeeOrders.length} 筆缺少渠道費用快照；這些舊資料暫以目前商品成本／渠道費率估算，數字可能與歷史實際值不同。新出貨訂單會保存快照。` : '成本與渠道費用皆有歷史快照；貢獻利潤未扣除人事、租金、稅費等固定營業費用。';
+      if (auditNote) auditNote.innerText = `${shippedWithoutDate ? `注意：另有 ${shippedWithoutDate} 筆已出貨訂單沒有出貨日期，無法歸入期間，請到訂單資料補上出貨日期。` : ''}${(legacyCostOrders.length || legacyFeeOrders.length) ? `資料提醒：所選期間有 ${legacyCostOrders.length} 筆訂單缺少商品成本快照、${legacyFeeOrders.length} 筆缺少渠道費用快照；這些舊資料暫以目前商品成本／渠道費率估算。` : '成本與渠道費用快照完整。'} 貢獻利潤尚未扣除人事、租金及稅費。`;
       document.getElementById('dash-gmv').innerText = dashboardMoney(cur.gmv);
       document.getElementById('dash-cogs').innerText = dashboardMoney(cur.itemCost + cur.shipping);
       document.getElementById('dash-fees').innerText = dashboardMoney(cur.fees);
@@ -4280,12 +4294,12 @@ ${err?.message || err}`);
       const ctx1 = document.getElementById('chart-channel')?.getContext('2d');
       if (ctx1 && typeof Chart !== 'undefined') {
         if (chart1) chart1.destroy();
-        chart1 = new Chart(ctx1, { type: 'doughnut', data: { labels: Object.keys(cur.channels), datasets: [{ data: Object.values(cur.channels).map(x => x.gmv), backgroundColor: ['#38bdf8', '#818cf8', '#34d399', '#c084fc', '#fbbf24', '#fb7185', '#a3e635'], borderWidth: 0 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#94a3b8' } } } } });
+        chart1 = new Chart(ctx1, { type: 'doughnut', data: { labels: Object.keys(cur.channels).length ? Object.keys(cur.channels) : ['所選期間沒有出貨營收'], datasets: [{ data: Object.keys(cur.channels).length ? Object.values(cur.channels).map(x => x.gmv) : [1], backgroundColor: ['#38bdf8', '#f97316', '#a78bfa', '#facc15', '#f43f5e', '#2dd4bf', '#e879f9', '#84cc16', '#fb7185', '#60a5fa'], borderWidth: 0 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#94a3b8' } } } } });
       }
       const ctx2 = document.getElementById('chart-monthly')?.getContext('2d');
       if (ctx2 && typeof Chart !== 'undefined') {
         if (chart2) chart2.destroy();
-        chart2 = new Chart(ctx2, { type: 'bar', data: { labels: monthLabels.length ? monthLabels : ['所選期間無出貨'], datasets: [{ label: '營業額', data: monthSummaries.length ? monthSummaries.map(x => x.gmv) : [0], backgroundColor: '#38bdf8', borderRadius: 5 }, { label: '訂單貢獻利潤', data: monthSummaries.length ? monthSummaries.map(x => x.profit) : [0], backgroundColor: '#34d399', borderRadius: 5 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#94a3b8' } } }, scales: { x: { ticks: { color: '#94a3b8' }, grid: { display: false } }, y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(148,163,184,.12)' } } } } });
+        chart2 = new Chart(ctx2, { type: 'bar', data: { labels: monthLabels.length ? monthLabels : ['所選期間無出貨'], datasets: [{ label: '營業額', data: monthSummaries.length ? monthSummaries.map(x => x.gmv) : [0], backgroundColor: '#38bdf8', borderRadius: 5 }, { label: '訂單貢獻利潤', data: monthSummaries.length ? monthSummaries.map(x => x.profit) : [0], backgroundColor: '#f97316', borderRadius: 5 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#94a3b8' } } }, scales: { x: { ticks: { color: '#94a3b8' }, grid: { display: false } }, y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(148,163,184,.12)' } } } } });
       }
 
       const channelRows = Object.entries(cur.channels).sort((a,b) => b[1].profit - a[1].profit);
@@ -4296,8 +4310,9 @@ ${err?.message || err}`);
       const dSel = document.getElementById('dash-channel-select');
       if (dSel) {
         const old = dSel.value || Object.keys(cur.channelProducts)[0] || DB_CHANNELS[0]?.name || '';
-        dSel.innerHTML = (DB_CHANNELS || []).map(c => `<option value="${c.name}" ${c.name === old ? 'selected' : ''}>${c.name}</option>`).join('');
-        if (old && !Array.from(dSel.options).some(o => o.value === old)) dSel.value = Object.keys(cur.channelProducts)[0] || '';
+        const channelOptions = [...new Set([...(DB_CHANNELS || []).map(c => c.name), ...Object.keys(cur.channelProducts)])].filter(Boolean);
+        dSel.innerHTML = channelOptions.length ? channelOptions.map(name => `<option value="${name}" ${name === old ? 'selected' : ''}>${name}</option>`).join('') : '<option value="">尚未建立銷售渠道</option>';
+        if (old && !Array.from(dSel.options).some(o => o.value === old)) dSel.value = Object.keys(cur.channelProducts)[0] || channelOptions[0] || '';
         const list = Object.entries(cur.channelProducts[dSel.value] || {}).sort((a,b) => b[1].qty-a[1].qty);
         document.getElementById('channel-rank-tbody').innerHTML = list.length ? list.map(([id,x]) => `<tr class="border-b border-white/[0.05]"><td class="p-3 text-white">${x.name}<span class="block text-[10px] text-slate-500">${x.sku || id}</span></td><td class="p-3 text-right">${x.qty}</td><td class="p-3 text-right">${dashboardMoney(x.rev)}</td></tr>`).join('') : `<tr><td colspan="3" class="p-4 text-center text-slate-500">該通路所選期間沒有銷售資料</td></tr>`;
       }
@@ -4343,6 +4358,10 @@ ${err?.message || err}`);
     function renderChannelsTable() {
       const tbody = document.getElementById('channels-tbody');
       tbody.innerHTML = '';
+      if (!Array.isArray(DB_CHANNELS) || DB_CHANNELS.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="3" class="p-8 text-center text-slate-500 text-xs">目前尚無銷售渠道，請點選右上方「新增銷售渠道」。</td></tr>';
+        return;
+      }
       DB_CHANNELS.forEach(c => {
         const tr = document.createElement('tr');
         tr.className = 'hover:bg-emerald-900/[0.03] transition';
