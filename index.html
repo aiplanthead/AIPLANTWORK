@@ -1725,6 +1725,37 @@
   </div>
 
   <!-- MODAL: CHANNEL -->
+  <div id="modal-recon-correction" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden flex items-center justify-center p-4 z-50 overflow-y-auto">
+    <div class="apple-glass border border-white/15 rounded-3xl p-6 max-w-lg w-full space-y-4 my-6">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-base font-bold text-[#0f2922]">修正已開立請款紀錄</h3>
+          <p id="recon-correction-order-label" class="text-xs text-slate-600 mt-1">訂單：—</p>
+        </div>
+        <button type="button" onclick="closeReconCorrectionModal()" class="text-slate-500 hover:text-slate-800" aria-label="關閉">✕</button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label for="recon-correction-invoice" class="block text-xs font-semibold text-slate-700 mb-1.5">統一發票號碼</label>
+          <input id="recon-correction-invoice" type="text" class="w-full apple-input px-3 py-2 text-sm text-[#0f2922] font-mono" placeholder="請輸入正確發票號碼">
+        </div>
+        <div>
+          <label for="recon-correction-amount" class="block text-xs font-semibold text-slate-700 mb-1.5">訂單對帳金額（NT$）</label>
+          <input id="recon-correction-amount" type="number" min="0" step="1" class="w-full apple-input px-3 py-2 text-sm text-[#0f2922] font-mono" placeholder="請輸入正確金額">
+        </div>
+        <label class="flex items-start gap-2.5 rounded-xl border border-amber-400/40 bg-amber-500/10 p-3 cursor-pointer">
+          <input id="recon-correction-unbill" type="checkbox" class="mt-0.5 rounded">
+          <span class="text-xs text-amber-900"><strong>將此筆退回「未請款」</strong><span class="block mt-1">適用於請款開立錯誤、需要重新核對後再開立的情況。</span></span>
+        </label>
+        <p class="text-[11px] text-slate-500">儲存後會同步更新訂單資料及月底對帳列表；若只修正發票號碼或金額，不會自動取消已開立狀態。</p>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" onclick="closeReconCorrectionModal()" class="apple-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold">取消</button>
+        <button type="button" onclick="saveReconCorrection()" class="apple-btn-primary px-4 py-2 rounded-xl text-white text-xs font-semibold">儲存修正</button>
+      </div>
+    </div>
+  </div>
+
   <div id="modal-channel" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden flex items-center justify-center p-4 z-50">
     <div class="apple-glass border border-white/15 rounded-3xl p-6 max-w-md w-full space-y-4">
       <h3 class="text-base font-bold text-[#0f2922]">新增銷售渠道與抽成比例</h3>
@@ -3734,9 +3765,62 @@
           const itemsText = (o.items || []).map(it => `${(DB_PRODUCTS.find(x => x.id === it.productId || x.sku === it.productId) || { name: '商品' }).name} (x${it.qty})`).join(', ');
           const tr = document.createElement('tr');
           tr.className = 'hover:bg-emerald-900/[0.03] transition';
-          tr.innerHTML = `<td class="p-3.5 font-mono text-emerald-800 font-semibold text-xs">${o.code}</td><td class="p-3.5 font-mono text-slate-600 text-xs">${o.ship_date || o.shipDate || '-'}</td><td class="p-3.5 text-[#0f2922] text-xs">${o.channel} / ${o.customer}</td><td class="p-3.5 text-xs text-slate-700 max-w-[200px] truncate">${itemsText}</td><td class="p-3.5 font-semibold text-xs font-mono ${isInvalid ? 'text-slate-500 line-through' : 'text-[#0f2922]'}">NT$ ${Number(o.price).toLocaleString()}</td><td class="p-3.5 text-amber-700 text-xs font-mono">NT$ ${fee}</td><td class="p-3.5 font-mono text-xs text-white font-semibold">${isInvalid ? '-' : (o.invoice_no || o.invoiceNo || '-')}</td><td class="p-3.5">${o.status === '已退貨' ? '<span class="text-xs bg-rose-500/15 text-rose-700 border border-rose-400/30 px-2.5 py-1 rounded-full">退貨不請款</span>' : (o.status === '未出貨取消' ? '<span class="text-xs bg-slate-500/15 text-slate-600 border border-slate-400/30 px-2.5 py-1 rounded-full">取消不請款</span>' : '<span class="text-xs bg-emerald-600/15 text-emerald-800 border border-emerald-500/40 px-2.5 py-1 rounded-full">已開立請款</span>')}</td>`;
+          const statusBadge = o.status === '已退貨' ? '<span class="text-xs bg-rose-500/15 text-rose-700 border border-rose-400/30 px-2.5 py-1 rounded-full">退貨不請款</span>' : (o.status === '未出貨取消' ? '<span class="text-xs bg-slate-500/15 text-slate-600 border border-slate-400/30 px-2.5 py-1 rounded-full">取消不請款</span>' : '<span class="text-xs bg-emerald-600/15 text-emerald-800 border border-emerald-500/40 px-2.5 py-1 rounded-full">已開立請款</span>');
+          tr.innerHTML = `<td class="p-3.5 font-mono text-emerald-800 font-semibold text-xs">${o.code}</td><td class="p-3.5 font-mono text-slate-600 text-xs">${o.ship_date || o.shipDate || '-'}</td><td class="p-3.5 text-[#0f2922] text-xs">${o.channel} / ${o.customer}</td><td class="p-3.5 text-xs text-slate-700 max-w-[200px] truncate">${itemsText}</td><td class="p-3.5 font-semibold text-xs font-mono ${isInvalid ? 'text-slate-500 line-through' : 'text-[#0f2922]'}">NT$ ${Number(o.price).toLocaleString()}</td><td class="p-3.5 text-amber-700 text-xs font-mono">NT$ ${fee}</td><td class="p-3.5 font-mono text-xs text-white font-semibold">${isInvalid ? '-' : (o.invoice_no || o.invoiceNo || '-')}</td><td class="p-3.5"><div class="flex items-center gap-2 flex-wrap">${statusBadge}<button type="button" onclick="openReconCorrectionModal('${o.id}')" class="apple-btn-secondary px-2.5 py-1 rounded-lg text-xs font-semibold text-emerald-900">修正</button></div></td>`;
           billedTbody.appendChild(tr);
         });
+      }
+    }
+
+    let currentReconCorrectionOrderId = null;
+
+    function openReconCorrectionModal(orderId) {
+      const o = DB_ORDERS.find(x => String(x.id) === String(orderId));
+      if (!o) return alert('找不到這筆訂單，請重新整理後再試。');
+      currentReconCorrectionOrderId = o.id;
+      document.getElementById('recon-correction-order-label').innerText = `訂單：${o.code || '-'}｜${o.channel || '-'}｜${o.customer || '-'}`;
+      document.getElementById('recon-correction-invoice').value = o.invoice_no || o.invoiceNo || '';
+      document.getElementById('recon-correction-amount').value = Number(o.price) || 0;
+      document.getElementById('recon-correction-unbill').checked = false;
+      document.getElementById('modal-recon-correction').classList.remove('hidden');
+    }
+
+    function closeReconCorrectionModal() {
+      document.getElementById('modal-recon-correction').classList.add('hidden');
+      currentReconCorrectionOrderId = null;
+    }
+
+    async function saveReconCorrection() {
+      if (currentReconCorrectionOrderId == null) return;
+      const o = DB_ORDERS.find(x => String(x.id) === String(currentReconCorrectionOrderId));
+      if (!o) return alert('找不到這筆訂單，請重新整理後再試。');
+      const invoiceNo = document.getElementById('recon-correction-invoice').value.trim();
+      const amountRaw = document.getElementById('recon-correction-amount').value;
+      const amount = Number(amountRaw);
+      if (amountRaw === '' || !Number.isFinite(amount) || amount < 0) return alert('請輸入有效的訂單對帳金額（不可小於 0）。');
+      const returnToUnbilled = document.getElementById('recon-correction-unbill').checked;
+      const updates = { invoice_no: invoiceNo, price: amount };
+      if (returnToUnbilled) updates.invoiced = false;
+      const saveButton = document.querySelector('#modal-recon-correction button[onclick="saveReconCorrection()"]');
+      if (saveButton) { saveButton.disabled = true; saveButton.textContent = '儲存中…'; }
+      try {
+        const { error } = await supabaseClient.from('orders').update(updates).eq('id', o.id);
+        if (error) throw error;
+        o.invoice_no = invoiceNo;
+        o.invoiceNo = invoiceNo;
+        o.price = amount;
+        if (returnToUnbilled) o.invoiced = false;
+        closeReconCorrectionModal();
+        renderReconTable();
+        if (typeof renderOrdersTable === 'function') renderOrdersTable();
+        if (typeof renderPaymentsTable === 'function') renderPaymentsTable();
+        alert(returnToUnbilled ? '修正已儲存，該筆訂單已退回未請款列表。' : '請款紀錄修正完成！');
+      } catch (err) {
+        console.error('儲存月底對帳修正失敗：', err);
+        alert(`儲存失敗，資料尚未更新。
+${err?.message || err}`);
+      } finally {
+        if (saveButton) { saveButton.disabled = false; saveButton.textContent = '儲存修正'; }
       }
     }
 
