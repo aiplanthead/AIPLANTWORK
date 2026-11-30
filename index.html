@@ -1767,11 +1767,13 @@
 
   <div id="modal-channel" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden flex items-center justify-center p-4 z-50">
     <div class="apple-glass border border-white/15 rounded-3xl p-6 max-w-md w-full space-y-4">
-      <h3 class="text-base font-bold text-[#0f2922]">新增銷售渠道與抽成比例</h3>
+      <h3 id="channel-modal-title" class="text-base font-bold text-[#0f2922]">新增銷售渠道與抽成比例</h3>
+      <input type="hidden" id="form-c-id">
       <div class="space-y-3 text-sm">
         <div>
           <label class="text-slate-600 text-xs">渠道/平台名稱</label>
           <input type="text" id="form-c-name" class="w-full apple-input p-2.5 text-[#0f2922] mt-1 text-xs" placeholder="例如 蝦皮 / 門市">
+          <p id="form-c-name-hint" class="hidden text-[10px] text-slate-500 mt-1">編輯模式為避免既有訂單渠道關聯失效，渠道名稱暫不開放修改。</p>
         </div>
         <div>
           <label class="text-slate-600 text-xs">平台抽成比例 (%)</label>
@@ -1780,7 +1782,7 @@
       </div>
       <div class="flex justify-end space-x-2 pt-2">
         <button onclick="closeChannelModal()" class="px-4 py-2 text-slate-600 hover:text-[#0f2922] text-xs">取消</button>
-        <button onclick="submitChannel()" class="apple-btn-primary text-white px-4 py-2 rounded-xl text-xs font-medium">儲存渠道</button>
+        <button id="channel-submit-btn" onclick="submitChannel()" class="apple-btn-primary text-white px-4 py-2 rounded-xl text-xs font-medium">儲存渠道</button>
       </div>
     </div>
   </div>
@@ -4171,18 +4173,55 @@ ${err?.message || err}`);
       DB_CHANNELS.forEach(c => {
         const tr = document.createElement('tr');
         tr.className = 'hover:bg-emerald-900/[0.03] transition';
-        tr.innerHTML = `<td class="p-4 font-semibold text-[#0f2922] text-xs">${c.name}</td><td class="p-4 text-emerald-800 font-bold text-xs">${c.rate} %</td><td class="p-4"><button onclick="deleteChannel('${c.id}')" class="text-xs text-rose-600 hover:text-rose-700">刪除</button></td>`;
+        tr.innerHTML = `<td class="p-4 font-semibold text-[#0f2922] text-xs">${c.name}</td><td class="p-4 text-emerald-800 font-bold text-xs">${Number(c.rate) || 0} %</td><td class="p-4 whitespace-nowrap"><button onclick="openChannelEditModal('${String(c.id).replace(/'/g, "\\'")}')" class="text-xs text-emerald-700 hover:text-emerald-900 mr-3">修正</button><button onclick="deleteChannel('${String(c.id).replace(/'/g, "\\'")}')" class="text-xs text-rose-600 hover:text-rose-700">刪除</button></td>`;
         tbody.appendChild(tr);
       });
     }
-    function openChannelModal() { document.getElementById('modal-channel').classList.remove('hidden'); }
+    function openChannelModal() {
+      document.getElementById('form-c-id').value = '';
+      document.getElementById('channel-modal-title').innerText = '新增銷售渠道與抽成比例';
+      document.getElementById('channel-submit-btn').innerText = '儲存渠道';
+      document.getElementById('form-c-name').readOnly = false;
+      document.getElementById('form-c-name-hint').classList.add('hidden');
+      document.getElementById('form-c-name').value = '';
+      document.getElementById('form-c-rate').value = '';
+      document.getElementById('modal-channel').classList.remove('hidden');
+    }
+    function openChannelEditModal(id) {
+      const channel = DB_CHANNELS.find(c => String(c.id) === String(id));
+      if (!channel) return alert('找不到這筆銷售渠道，請重新整理後再試。');
+      document.getElementById('form-c-id').value = channel.id;
+      document.getElementById('channel-modal-title').innerText = '修正銷售渠道與抽成比例';
+      document.getElementById('channel-submit-btn').innerText = '儲存修正';
+      document.getElementById('form-c-name').value = channel.name || '';
+      document.getElementById('form-c-name').readOnly = true;
+      document.getElementById('form-c-name-hint').classList.remove('hidden');
+      document.getElementById('form-c-rate').value = Number(channel.rate) || 0;
+      document.getElementById('modal-channel').classList.remove('hidden');
+    }
     function closeChannelModal() { document.getElementById('modal-channel').classList.add('hidden'); }
     async function submitChannel() {
+      const id = document.getElementById('form-c-id').value;
       const name = document.getElementById('form-c-name').value.trim();
-      const rate = parseFloat(document.getElementById('form-c-rate').value) || 0;
+      const rateRaw = document.getElementById('form-c-rate').value;
+      const rate = Number(rateRaw);
       if (!name) return alert('請輸入渠道名稱');
+      if (rateRaw === '' || !Number.isFinite(rate) || rate < 0 || rate > 100) return alert('請輸入 0 到 100 之間的抽成比例。');
+      if (id) {
+        const { error } = await supabaseClient.from('channels').update({ rate }).eq('id', id);
+        if (error) return alert('渠道抽成比例修正失敗：' + error.message);
+        const target = DB_CHANNELS.find(c => String(c.id) === String(id));
+        if (target) target.rate = rate;
+        closeChannelModal();
+        renderChannelsTable();
+        renderOrdersTable();
+        if (typeof renderReconciliation === 'function') renderReconciliation();
+        alert(`「${name}」抽成比例已修正為 ${rate}%`);
+        return;
+      }
       const newC = { id: 'C-' + Date.now().toString().slice(-4), name, rate };
-      await supabaseClient.from('channels').insert([newC]);
+      const { error } = await supabaseClient.from('channels').insert([newC]);
+      if (error) return alert('新增銷售渠道失敗：' + error.message);
       DB_CHANNELS.push(newC);
       closeChannelModal();
       renderChannelsTable();
