@@ -264,6 +264,33 @@
     #page-dashboard .apple-card tbody tr:hover { background: rgba(255,255,255,.045); }
     #page-dashboard .apple-card .bg-white\/[0.03] { background: rgba(255,255,255,.07) !important; }
     #page-dashboard .apple-card .bg-white\/10 { background: rgba(255,255,255,.12) !important; }
+
+    /* 營運行事曆：強制統計數字使用深色高對比，避免被全站白字樣式覆蓋 */
+    #page-operations-calendar #dash-calendar-order-count {
+      color: #0e7490 !important;
+      background: transparent !important;
+      -webkit-text-fill-color: #0e7490 !important;
+      text-shadow: none !important;
+    }
+    #page-operations-calendar #dash-calendar-revenue {
+      color: #047857 !important;
+      background: transparent !important;
+      -webkit-text-fill-color: #047857 !important;
+      text-shadow: none !important;
+    }
+    #page-operations-calendar #dash-calendar-count-label,
+    #page-operations-calendar #dash-calendar-revenue-label {
+      color: #475569 !important;
+      -webkit-text-fill-color: #475569 !important;
+    }
+    #page-operations-calendar #operational-calendar-card > .grid.grid-cols-1 > div:first-child {
+      background: #ecfeff !important;
+      border-color: #a5f3fc !important;
+    }
+    #page-operations-calendar #operational-calendar-card > .grid.grid-cols-1 > div:last-child {
+      background: #ecfdf5 !important;
+      border-color: #a7f3d0 !important;
+    }
     </style>
 </head>
 <body class="text-[#0f2922] min-h-screen flex flex-col font-sans antialiased selection:bg-sky-500/30 selection:text-teal-700">
