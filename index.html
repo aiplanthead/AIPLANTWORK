@@ -452,6 +452,24 @@
           </div>
         </div>
 
+        <div id="recon-channel-summary" class="apple-card rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 border border-emerald-500/20">
+          <div class="rounded-xl bg-emerald-600/10 p-3">
+            <div class="text-xs text-slate-600 mb-1">渠道對帳總金額</div>
+            <div id="recon-channel-total" class="text-xl font-bold text-emerald-800 font-mono">NT$ 0</div>
+            <div id="recon-channel-total-label" class="text-[11px] text-slate-600 mt-1">全部銷售渠道｜0 筆有效出貨訂單</div>
+          </div>
+          <div class="rounded-xl bg-amber-500/10 p-3">
+            <div class="text-xs text-slate-600 mb-1">未請款金額</div>
+            <div id="recon-channel-unbilled-total" class="text-lg font-bold text-amber-800 font-mono">NT$ 0</div>
+            <div id="recon-channel-unbilled-count" class="text-[11px] text-slate-600 mt-1">0 筆</div>
+          </div>
+          <div class="rounded-xl bg-sky-500/10 p-3">
+            <div class="text-xs text-slate-600 mb-1">已請款金額</div>
+            <div id="recon-channel-billed-total" class="text-lg font-bold text-sky-800 font-mono">NT$ 0</div>
+            <div id="recon-channel-billed-count" class="text-[11px] text-slate-600 mt-1">0 筆</div>
+          </div>
+        </div>
+
         <div class="space-y-3">
           <div class="flex items-center space-x-2">
             <span class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-800 border border-amber-400/30 text-xs font-semibold flex items-center gap-1.5">
@@ -3667,6 +3685,22 @@
       billedTbody.innerHTML = '';
 
       const eligible = DB_ORDERS.filter(o => (o.status === '已出貨' || o.status === '已退貨' || o.status === '未出貨取消') && (selChan === 'ALL' || o.channel === selChan));
+      // 渠道總額以有效的「已出貨」訂單計算，退貨與取消訂單不列入銷售總額。
+      const validShippedOrders = eligible.filter(o => o.status === '已出貨');
+      const unbilledAmountOrders = validShippedOrders.filter(o => !o.invoiced);
+      const billedAmountOrders = validShippedOrders.filter(o => !!o.invoiced);
+      const sumOrderAmount = list => list.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
+      const channelTotal = sumOrderAmount(validShippedOrders);
+      const channelUnbilledTotal = sumOrderAmount(unbilledAmountOrders);
+      const channelBilledTotal = sumOrderAmount(billedAmountOrders);
+      const moneyText = amount => `NT$ ${amount.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+      document.getElementById('recon-channel-total').innerText = moneyText(channelTotal);
+      document.getElementById('recon-channel-total-label').innerText = `${selChan === 'ALL' ? '全部銷售渠道' : selChan}｜${validShippedOrders.length} 筆有效出貨訂單`;
+      document.getElementById('recon-channel-unbilled-total').innerText = moneyText(channelUnbilledTotal);
+      document.getElementById('recon-channel-unbilled-count').innerText = `${unbilledAmountOrders.length} 筆未請款訂單`;
+      document.getElementById('recon-channel-billed-total').innerText = moneyText(channelBilledTotal);
+      document.getElementById('recon-channel-billed-count').innerText = `${billedAmountOrders.length} 筆已請款訂單`;
+
       const unbilledList = eligible.filter(o => o.status === '已出貨' && !o.invoiced);
       const billedList = eligible.filter(o => {
         if (!(o.invoiced || o.status === '已退貨' || o.status === '未出貨取消')) return false;
