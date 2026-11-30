@@ -1946,10 +1946,28 @@
         document.getElementById('qr-order-status').innerText = order.status || '處理中';
 
         const items = Array.isArray(order.items) ? order.items : [];
+        // 客戶掃碼頁不能假設管理端的 DB_PRODUCTS 已載入；優先使用訂單本身保存的商品名稱。
+        // 舊訂單若沒有名稱，再以 id / SKU / 型號查產品主檔補上。
+        let qrProducts = Array.isArray(DB_PRODUCTS) ? DB_PRODUCTS : [];
+        if (items.length && !items.every(it => it.productName || it.name)) {
+          try {
+            const { data: fetchedProducts } = await supabaseClient.from('products').select('*');
+            if (Array.isArray(fetchedProducts)) qrProducts = [...qrProducts, ...fetchedProducts];
+          } catch (productErr) {
+            console.warn('掃碼頁載入商品主檔失敗，改用訂單內商品名稱', productErr);
+          }
+        }
+        const escapeQrText = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
         document.getElementById('qr-items-list').innerHTML = items.length > 0
           ? items.map(it => {
-              const p = DB_PRODUCTS.find(x => x.id === it.productId || x.sku === it.productId) || { name: '訂購商品' };
-              return `<div class="py-2.5 flex justify-between items-center text-xs"><span class="text-[#0f2922] font-medium pr-3">${p.name}</span><span class="font-mono font-bold text-emerald-800 whitespace-nowrap">× ${it.qty || 1}</span></div>`;
+              const productKey = String(it.productId ?? it.product_id ?? it.sku ?? it.model ?? '');
+              const p = qrProducts.find(x =>
+                String(x.id ?? '') === productKey ||
+                String(x.sku ?? '').toLowerCase() === productKey.toLowerCase() ||
+                String(x.model ?? '').toLowerCase() === productKey.toLowerCase()
+              );
+              const productName = it.productName || it.name || it.product_name || p?.name || it.sku || it.model || '商品名稱待確認';
+              return `<div class="py-2.5 flex justify-between items-center text-xs"><span class="text-[#0f2922] font-medium pr-3">${escapeQrText(productName)}</span><span class="font-mono font-bold text-emerald-800 whitespace-nowrap">× ${escapeQrText(it.qty || 1)}</span></div>`;
             }).join('')
           : '<div class="py-3 text-xs text-slate-600 text-center">無商品明細資料</div>';
 
@@ -1986,10 +2004,13 @@
       const items = Array.isArray(o.items) ? o.items : [];
       itemsContainer.innerHTML = items.length > 0
         ? items.map(it => {
-            const p = DB_PRODUCTS.find(x => x.id === it.productId || x.sku === it.productId) || { name: '訂購商品' };
+            const productKey = String(it.productId ?? it.product_id ?? it.sku ?? it.model ?? '');
+            const p = DB_PRODUCTS.find(x => String(x.id ?? '') === productKey || String(x.sku ?? '').toLowerCase() === productKey.toLowerCase() || String(x.model ?? '').toLowerCase() === productKey.toLowerCase());
+            const productName = it.productName || it.name || it.product_name || p?.name || it.sku || it.model || '商品名稱待確認';
+            const safeProductName = String(productName).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
             const qty = it.qty || 1;
-            plainItemsLines.push(`• ${p.name} x ${qty}`);
-            return `<div class="flex justify-between items-start gap-2 border-b border-dotted border-neutral-400 pb-1 last:border-0"><span class="font-medium break-words flex-1">${p.name}</span><span class="font-mono font-bold whitespace-nowrap">x${qty}</span></div>`;
+            plainItemsLines.push(`• ${productName} x ${qty}`);
+            return `<div class="flex justify-between items-start gap-2 border-b border-dotted border-neutral-400 pb-1 last:border-0"><span class="font-medium break-words flex-1">${safeProductName}</span><span class="font-mono font-bold whitespace-nowrap">x${qty}</span></div>`;
           }).join('')
         : '<div class="text-neutral-600">無商品明細</div>';
 
