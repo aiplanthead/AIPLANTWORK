@@ -263,6 +263,15 @@
     #page-dashboard .apple-card tbody tr:hover { background: rgba(255,255,255,.045); }
     #page-dashboard .apple-card .bg-white\/[0.03] { background: rgba(255,255,255,.07) !important; }
     #page-dashboard .apple-card .bg-white\/10 { background: rgba(255,255,255,.12) !important; }
+    /* 銷售渠道頁：從頁面頂端開始排列，不保留其他分頁的垂直空間 */
+    #page-channels {
+      margin-top: 0 !important;
+      padding-top: 0 !important;
+      align-self: stretch !important;
+      position: relative !important;
+      top: 0 !important;
+    }
+    #page-channels > div:first-child { margin-top: 0 !important; }
     #page-channels .apple-card { min-height: 0 !important; height: auto !important; }
     #page-channels .apple-card table { height: auto !important; }
     #page-channels #channels-tbody:empty { display: table-row-group; }
@@ -2259,6 +2268,10 @@
       });
 
       document.getElementById(`page-${tab}`).classList.remove('hidden');
+      // 切換至銷售渠道時回到頁面頂端，避免沿用其他分頁的捲動位置造成上方大片空白。
+      if (tab === 'channels') {
+        window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      }
       const activeBtn = document.getElementById(`tab-btn-${tab}`);
       if (activeBtn) {
         activeBtn.classList.add('nav-tab-active');
