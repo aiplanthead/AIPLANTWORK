@@ -265,7 +265,19 @@
     #page-dashboard .apple-card .bg-white\/[0.03] { background: rgba(255,255,255,.07) !important; }
     #page-dashboard .apple-card .bg-white\/10 { background: rgba(255,255,255,.12) !important; }
 
-    /* 營運行事曆：強制統計數字使用深色高對比，避免被全站白字樣式覆蓋 */
+    /* 營運行事曆：統計摘要、星期標題與每日格子一律採高對比配色 */
+    #page-operations-calendar #operational-calendar-card {
+      background: #ffffff !important;
+      color: #1e293b !important;
+      border: 1px solid #dbe5e7 !important;
+    }
+    #page-operations-calendar #operational-calendar-card h3 {
+      color: #0f2922 !important;
+    }
+    #page-operations-calendar #operational-calendar-card label,
+    #page-operations-calendar #operational-calendar-card > p {
+      color: #475569 !important;
+    }
     #page-operations-calendar #dash-calendar-order-count {
       color: #0e7490 !important;
       background: transparent !important;
@@ -290,6 +302,53 @@
     #page-operations-calendar #operational-calendar-card > .grid.grid-cols-1 > div:last-child {
       background: #ecfdf5 !important;
       border-color: #a7f3d0 !important;
+    }
+    #page-operations-calendar #dash-calendar-weekdays > div {
+      color: #475569 !important;
+      font-weight: 700 !important;
+    }
+    #page-operations-calendar #dash-calendar-days > div {
+      background: #f8fafc !important;
+      border-color: #e2e8f0 !important;
+      color: #334155 !important;
+    }
+    #page-operations-calendar #dash-calendar-days > div:has(p:nth-child(2)) {
+      background: #f0fdfa !important;
+      border-color: #99f6e4 !important;
+    }
+    #page-operations-calendar #dash-calendar-days > div span {
+      color: #334155 !important;
+    }
+    #page-operations-calendar #dash-calendar-days > div p {
+      color: #475569 !important;
+      -webkit-text-fill-color: #475569 !important;
+      font-weight: 600 !important;
+    }
+    #page-operations-calendar #dash-calendar-days > div p:nth-of-type(2) {
+      color: #047857 !important;
+      -webkit-text-fill-color: #047857 !important;
+    }
+    #page-operations-calendar #dash-calendar-days > div.border-cyan-300\/50 {
+      background: #ecfeff !important;
+      border-color: #0891b2 !important;
+    }
+    #page-operations-calendar #dash-calendar-days > div.border-cyan-300\/50 span {
+      color: #0e7490 !important;
+    }
+    #page-operations-calendar #dash-calendar-days > div .bg-emerald-300 {
+      background: #059669 !important;
+    }
+    #page-operations-calendar #dash-calendar-channel,
+    #page-operations-calendar #dash-calendar-month {
+      color: #0f2922 !important;
+      background-color: #ffffff !important;
+      border-color: #cbd5e1 !important;
+      -webkit-text-fill-color: #0f2922 !important;
+    }
+    #page-operations-calendar #operational-calendar-card button {
+      color: #334155 !important;
+      background: #f1f5f9 !important;
+      border: 1px solid #cbd5e1 !important;
     }
     </style>
 </head>
