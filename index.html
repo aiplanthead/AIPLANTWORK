@@ -333,7 +333,7 @@
 <h1 class="text-lg font-bold tracking-tight text-[#0f2922]">植享生活丨業務管理作業系統</h1>
 <span class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-600/15 text-emerald-800 border border-sky-400/40">JCOS 雲端版</span>
 </div>
-<p class="text-[11px] text-slate-600 mt-0.5">系統版本V20261130</p>
+<p class="text-[11px] text-slate-600 mt-0.5">系統版本V20261127</p>
 </div>
 </div>
 <nav class="flex space-x-1.5 bg-emerald-950/[0.06] p-1.5 rounded-2xl border border-emerald-900/15 text-xs overflow-x-auto backdrop-blur-md">
@@ -349,7 +349,10 @@
 <button class="px-3.5 py-2 rounded-xl font-medium flex items-center space-x-1.5 transition-all text-emerald-900/75 hover:text-emerald-800 border border-transparent whitespace-nowrap" id="tab-btn-service" onclick="showTab('service')">
 <i class="w-3.5 h-3.5" data-lucide="headphones"></i><span>客服與退貨</span>
 </button>
-<button class="px-3.5 py-2 rounded-xl font-medium flex items-center space-x-1.5 transition-all text-emerald-900/75 hover:text-emerald-800 border border-transparent whitespace-nowrap" id="tab-btn-dashboard" onclick="showTab('dashboard')">
+<button onclick="showTab('operations-calendar')" id="tab-btn-operations-calendar" class="px-3.5 py-2 rounded-xl font-medium flex items-center space-x-1.5 transition-all text-slate-600 hover:text-emerald-800 border border-transparent whitespace-nowrap">
+          <i data-lucide="calendar-days" class="w-3.5 h-3.5"></i><span>營運行事曆</span>
+        </button>
+        <button class="px-3.5 py-2 rounded-xl font-medium flex items-center space-x-1.5 transition-all text-emerald-900/75 hover:text-emerald-800 border border-transparent whitespace-nowrap" id="tab-btn-dashboard" onclick="showTab('dashboard')">
 <i class="w-3.5 h-3.5" data-lucide="pie-chart"></i><span>利潤看板</span>
 </button>
 <button class="px-3.5 py-2 rounded-xl font-medium flex items-center space-x-1.5 transition-all text-emerald-900/75 hover:text-emerald-800 border border-transparent whitespace-nowrap" id="tab-btn-inventory" onclick="showTab('inventory')">
@@ -714,6 +717,52 @@
 </div>
 </section>
 <!-- TAB 5: DASHBOARD -->
+<section id="page-operations-calendar" class="hidden space-y-5">
+  <div class="apple-card p-5 rounded-2xl space-y-4">
+    <div class="flex flex-wrap justify-between items-end gap-3">
+      <div>
+        <h2 class="text-lg font-bold text-slate-800 flex items-center"><span class="w-2 h-2 rounded-full bg-emerald-500 mr-2.5"></span>營運行事曆</h2>
+        <p class="text-xs text-slate-500 mt-1">每日顯示訂單筆數與營業額；可檢視全部通路合計或單一通路。</p>
+      </div>
+    </div>
+    <div class="apple-card p-5 rounded-2xl space-y-4" id="operational-calendar-card">
+  <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+    <div>
+      <h3 class="text-sm font-semibold text-white">營運行事曆</h3>
+      <p class="text-[11px] text-slate-400 mt-1">每日顯示已出貨訂單筆數與營業額；可切換全部通路或單一通路檢視。</p>
+    </div>
+    <div class="flex flex-wrap items-end gap-2">
+      <label class="text-[11px] text-slate-400">通路檢視
+        <select class="apple-input block mt-1 px-3 py-2 text-white min-w-[150px]" id="dash-calendar-channel" onchange="renderOperationalCalendar()">
+          <option value="ALL">全部通路合計</option>
+        </select>
+      </label>
+      <label class="text-[11px] text-slate-400">行事曆月份
+        <input class="apple-input block mt-1 px-3 py-2 text-white" id="dash-calendar-month" type="month" onchange="renderOperationalCalendar()" />
+      </label>
+      <button class="px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-xs text-slate-200" type="button" onclick="shiftOperationalCalendarMonth(-1)" aria-label="上個月">上個月</button>
+      <button class="px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-xs text-slate-200" type="button" onclick="shiftOperationalCalendarMonth(1)" aria-label="下個月">下個月</button>
+    </div>
+  </div>
+  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+    <div class="rounded-xl border border-cyan-300/15 bg-cyan-300/[0.06] p-4">
+      <p class="text-[11px] text-slate-400" id="dash-calendar-count-label">全部通路｜本月訂單筆數</p>
+      <p class="text-2xl font-bold text-cyan-200 mt-1" id="dash-calendar-order-count">0 筆</p>
+    </div>
+    <div class="rounded-xl border border-emerald-300/15 bg-emerald-300/[0.06] p-4">
+      <p class="text-[11px] text-slate-400" id="dash-calendar-revenue-label">全部通路｜本月營業額</p>
+      <p class="text-2xl font-bold text-emerald-200 mt-1" id="dash-calendar-revenue">NT$ 0</p>
+    </div>
+  </div>
+  <div class="grid grid-cols-7 gap-1.5" id="dash-calendar-weekdays">
+    <div class="text-center text-[11px] text-slate-500 py-2">日</div><div class="text-center text-[11px] text-slate-500 py-2">一</div><div class="text-center text-[11px] text-slate-500 py-2">二</div><div class="text-center text-[11px] text-slate-500 py-2">三</div><div class="text-center text-[11px] text-slate-500 py-2">四</div><div class="text-center text-[11px] text-slate-500 py-2">五</div><div class="text-center text-[11px] text-slate-500 py-2">六</div>
+  </div>
+  <div class="grid grid-cols-7 gap-1.5" id="dash-calendar-days" aria-live="polite"></div>
+  <p class="text-[10px] text-slate-500">統計口徑：只計入狀態為「已出貨」且有有效出貨日期的訂單；營業額取訂單金額欄位。單一通路檢視會同步篩選每日數字。</p>
+</div>
+  </div>
+</section>
+
 <section class="hidden space-y-6" id="page-dashboard">
 <div class="flex flex-wrap justify-between items-center gap-3">
 <div>
@@ -745,6 +794,7 @@
 <div class="apple-card p-4 rounded-2xl"><p class="text-[11px] text-slate-400">貢獻利潤率</p><p class="text-xl font-bold text-cyan-300 mt-1.5" id="dash-margin">0%</p><p class="text-[10px] text-slate-500 mt-1">尚未扣除薪資、租金等營運費</p></div>
 <div class="apple-card p-4 rounded-2xl"><p class="text-[11px] text-slate-400">期間未收應收帳款</p><p class="text-xl font-bold text-purple-400 mt-1.5" id="dash-pending">NT$ 0</p><p class="text-[10px] text-slate-500 mt-1">所選出貨期間尚未核銷</p></div>
 </div>
+
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
 <div class="apple-card p-4 rounded-2xl lg:col-span-2 space-y-3">
 <div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-semibold text-white">同期／上期經營比較</h3><span class="text-[10px] text-slate-500" id="dash-compare-label">—</span></div>
@@ -2142,7 +2192,7 @@
     }
 
     function showTab(tab) {
-      ['orders', 'reconciliation', 'payments', 'service', 'dashboard', 'inventory', 'channels'].forEach(t => {
+      ['orders', 'reconciliation', 'payments', 'service', 'dashboard', 'operations-calendar', 'inventory', 'channels'].forEach(t => {
         document.getElementById(`page-${t}`).classList.add('hidden');
         const btn = document.getElementById(`tab-btn-${t}`);
         if (btn) {
@@ -2163,6 +2213,7 @@
       }
 
       if (tab === 'orders') renderOrdersTable();
+      if (tab === 'operations-calendar') renderOperationalCalendar();
       if (tab === 'reconciliation') renderReconTable();
       if (tab === 'payments') renderPaymentsTable();
       if (tab === 'service') renderServiceTable();
@@ -4139,6 +4190,71 @@ ${err?.message || err}`);
         : (snapshot !== undefined && snapshot !== null && snapshot !== '' ? snapshot : (p?.cost ?? 0));
       return Math.max(0, Number(selectedCost) || 0);
     }
+    function shiftOperationalCalendarMonth(delta) {
+      const input = document.getElementById('dash-calendar-month');
+      if (!input) return;
+      const base = input.value ? new Date(input.value + '-01T00:00:00') : new Date();
+      base.setMonth(base.getMonth() + Number(delta || 0));
+      input.value = dashboardMonthKey(dashboardDateISO(base));
+      renderOperationalCalendar();
+    }
+    function renderOperationalCalendar() {
+      const monthInput = document.getElementById('dash-calendar-month');
+      const channelSelect = document.getElementById('dash-calendar-channel');
+      const daysHost = document.getElementById('dash-calendar-days');
+      if (!monthInput || !channelSelect || !daysHost) return;
+      if (!monthInput.value) monthInput.value = dashboardMonthKey(dashboardDateISO(new Date()));
+
+      const allChannels = [...new Set([
+        ...(Array.isArray(DB_CHANNELS) ? DB_CHANNELS.map(c => String(c.name || '').trim()) : []),
+        ...(Array.isArray(DB_ORDERS) ? DB_ORDERS.map(o => String(o.channel || '').trim()) : [])
+      ])].filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+      const oldChannel = channelSelect.value || 'ALL';
+      channelSelect.innerHTML = '<option value="ALL">全部通路合計</option>' + allChannels.map(name => `<option value="${String(name).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}">${String(name).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</option>`).join('');
+      channelSelect.value = oldChannel === 'ALL' || allChannels.includes(oldChannel) ? oldChannel : 'ALL';
+
+      const month = monthInput.value;
+      const [year, monthNum] = month.split('-').map(Number);
+      if (!year || !monthNum || monthNum < 1 || monthNum > 12) return;
+      const channel = channelSelect.value;
+      const firstDay = new Date(year, monthNum - 1, 1);
+      const daysInMonth = new Date(year, monthNum, 0).getDate();
+      const shipped = (DB_ORDERS || []).filter(o => String(o.status || '').trim() === '已出貨' && dashboardOrderDate(o).startsWith(month));
+      const visibleOrders = channel === 'ALL' ? shipped : shipped.filter(o => String(o.channel || '未指定通路').trim() === channel);
+      const daily = {};
+      visibleOrders.forEach(o => {
+        const date = dashboardOrderDate(o);
+        if (!date || !date.startsWith(month)) return;
+        if (!daily[date]) daily[date] = { count: 0, revenue: 0 };
+        daily[date].count += 1;
+        daily[date].revenue += Number(o.price ?? o.total_amount ?? o.totalAmount ?? o.total ?? 0) || 0;
+      });
+      const monthCount = visibleOrders.length;
+      const monthRevenue = visibleOrders.reduce((sum, o) => sum + (Number(o.price ?? o.total_amount ?? o.totalAmount ?? o.total ?? 0) || 0), 0);
+      const channelLabel = channel === 'ALL' ? '全部通路' : channel;
+      document.getElementById('dash-calendar-count-label').textContent = `${channelLabel}｜本月訂單筆數`;
+      document.getElementById('dash-calendar-revenue-label').textContent = `${channelLabel}｜本月營業額`;
+      document.getElementById('dash-calendar-order-count').textContent = `${monthCount.toLocaleString('zh-TW')} 筆`;
+      document.getElementById('dash-calendar-revenue').textContent = dashboardMoney(monthRevenue);
+
+      const cells = [];
+      for (let i = 0; i < firstDay.getDay(); i++) cells.push('<div class="min-h-[96px] rounded-lg border border-transparent"></div>');
+      for (let day = 1; day <= daysInMonth; day++) {
+        const date = `${month}-${String(day).padStart(2, '0')}`;
+        const item = daily[date] || { count: 0, revenue: 0 };
+        const hasOrders = item.count > 0;
+        const isToday = date === dashboardLocalTodayISO();
+        cells.push(`<div class="min-h-[96px] rounded-lg border ${isToday ? 'border-cyan-300/50' : 'border-white/[0.08]'} ${hasOrders ? 'bg-emerald-300/[0.07]' : 'bg-white/[0.015]'} p-2 flex flex-col gap-1 overflow-hidden">
+          <div class="flex items-center justify-between"><span class="text-xs font-semibold ${isToday ? 'text-cyan-200' : 'text-slate-300'}">${day}</span>${hasOrders ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-300"></span>' : ''}</div>
+          <p class="text-[10px] ${hasOrders ? 'text-emerald-200' : 'text-slate-600'}">${item.count.toLocaleString('zh-TW')} 筆</p>
+          <p class="text-[10px] leading-snug break-words ${hasOrders ? 'text-slate-200' : 'text-slate-600'}">${dashboardMoney(item.revenue)}</p>
+        </div>`);
+      }
+      const totalCells = Math.ceil(cells.length / 7) * 7;
+      while (cells.length < totalCells) cells.push('<div class="min-h-[96px] rounded-lg border border-transparent"></div>');
+      daysHost.innerHTML = cells.join('');
+    }
+
     function dashboardSummarize(orders) {
       const out = { gmv: 0, itemCost: 0, shipping: 0, fees: 0, profit: 0, count: 0, paid: 0, unpaid: 0, channels: {}, products: {}, channelProducts: {} };
       (orders || []).forEach(o => {
@@ -4312,6 +4428,7 @@ ${err?.message || err}`);
       document.getElementById('dash-target-rate').innerText = targetTotal ? `${targetRate.toFixed(1)}%` : '尚未設定';
       document.getElementById('dash-target-progress').style.width = `${Math.min(100, Math.max(0,targetRate))}%`;
       document.getElementById('dash-target-detail').innerText = targetTotal ? `期間目標 ${dashboardMoney(targetTotal)}｜實際 ${dashboardMoney(cur.gmv)}${targetMissing.length ? `｜尚未設定：${targetMissing.join('、')}` : ''}` : `請先設定 ${start.slice(0,7)} 至 ${end.slice(0,7)} 各月份目標；目標儲存在此瀏覽器。`;
+      renderOperationalCalendar();
     }
 
     function renderChannelsTable() {
