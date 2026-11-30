@@ -196,6 +196,10 @@
       }
       .no-print { display: none !important; }
       .thermal-slip-57mm { width: 48mm !important; padding: 2mm 1.5mm !important; margin: 0 auto !important; }
+      #thermal-slip-area .flex.justify-between { display:flex !important; flex-wrap:nowrap !important; align-items:baseline !important; gap:2mm !important; }
+      #thermal-slip-area .flex.justify-between > .font-semibold { flex:0 0 auto !important; white-space:nowrap !important; word-break:keep-all !important; }
+      #slip-order-code { flex:1 1 auto !important; min-width:0 !important; text-align:right !important; white-space:nowrap !important; word-break:keep-all !important; overflow-wrap:normal !important; letter-spacing:0 !important; }
+      .status-badge, #orders-shipped-tbody .rounded-full, #orders-shipped-tbody .rounded-md { white-space:nowrap !important; word-break:keep-all !important; overflow-wrap:normal !important; display:inline-flex !important; align-items:center !important; }
     }
 
     ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -350,7 +354,7 @@
             <div class="flex flex-wrap items-center gap-2.5 w-full sm:w-auto justify-end">
               <div class="relative w-full sm:w-64">
                 <i data-lucide="search" class="w-3.5 h-3.5 text-slate-600 absolute left-3 top-2.5"></i>
-                <input type="text" id="search-unshipped-kw" oninput="renderOrdersTable()" class="w-full apple-input pl-9 pr-3 py-1.5 text-xs text-[#0f2922]" placeholder="搜尋待出貨單號、收件人、電話...">
+                <input type="text" id="search-unshipped-kw" oninput="scheduleOrdersTableRender()" class="w-full apple-input pl-9 pr-3 py-1.5 text-xs text-[#0f2922]" placeholder="搜尋待出貨單號、收件人、電話...">
               </div>
               <button type="button" onclick="openTopPrintSlipPicker()" class="apple-btn-secondary text-emerald-900 border-emerald-600/35 hover:bg-emerald-600/15 px-3.5 py-1.5 rounded-xl font-semibold text-xs flex items-center space-x-1.5 whitespace-nowrap">
                 <i data-lucide="printer" class="w-3.5 h-3.5"></i><span>出貨明細 (57mm)</span>
@@ -391,7 +395,7 @@
           <div class="apple-card p-3.5 rounded-2xl grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
             <div class="md:col-span-5 relative">
               <i data-lucide="search" class="w-4 h-4 text-slate-600 absolute left-3.5 top-2.5"></i>
-              <input type="text" id="search-shipped-kw" oninput="renderOrdersTable()" class="w-full apple-input pl-10 pr-4 py-2 text-xs text-[#0f2922]" placeholder="搜尋已出貨單號、收件人、物流公司或宅配單號...">
+              <input type="text" id="search-shipped-kw" oninput="scheduleOrdersTableRender()" class="w-full apple-input pl-10 pr-4 py-2 text-xs text-[#0f2922]" placeholder="搜尋已出貨單號、收件人、物流公司或宅配單號...">
             </div>
             <div class="md:col-span-3 flex items-center space-x-2">
               <span class="text-xs text-emerald-800 whitespace-nowrap">出貨起日</span>
@@ -2098,7 +2102,7 @@
       const printWin = window.open('', '_blank', 'width=320,height=600');
       if (!printWin || !slipEl) return window.print();
       printWin.document.open();
-      printWin.document.write(`<!DOCTYPE html><html lang="zh-TW"><head><meta charset="UTF-8"><title>57mm 出貨明細單</title><style>@page{size:57mm auto;margin:0;}html,body{margin:0;padding:0;width:48mm;background:#fff;color:#000;font-family:"Noto Sans TC",sans-serif;}.thermal-slip-57mm{width:48mm;padding:2mm 1.5mm;margin:0 auto;box-sizing:border-box;}.text-center{text-align:center;}.flex{display:flex;}.justify-between{justify-content:space-between;}.items-start{align-items:flex-start;}.flex-1{flex:1;}.gap-2{gap:4px;}.font-bold{font-weight:700;}.font-semibold{font-weight:600;}.font-medium{font-weight:500;}.font-mono{font-family:ui-monospace,monospace;}.whitespace-nowrap{white-space:nowrap;}.break-words{word-break:break-word;}.border-b-2{border-bottom:2px solid #000;}.border-b{border-bottom:1px solid #000;}.border-t{border-top:1px solid #000;}.border-dashed{border-style:dashed;}.border-dotted{border-style:dotted;}.border-black{border-color:#000;}.border-neutral-400{border-color:#999;}.pb-1{padding-bottom:3px;}.pb-2{padding-bottom:6px;}.pt-2\.5{padding-top:8px;}.mb-1\.5{margin-bottom:4px;}.mb-2{margin-bottom:6px;}.mb-2\.5{margin-bottom:8px;}.mt-0\.5{margin-top:2px;}.mt-1{margin-top:3px;}.mt-2{margin-top:6px;}.my-1{margin-top:4px;margin-bottom:4px;}.space-y-1>*+*{margin-top:3px;}.space-y-1\.5>*+*{margin-top:4px;}.text-\[15px\]{font-size:15px;}.text-\[11px\]{font-size:11px;}.text-\[10px\]{font-size:10px;}.text-\[9px\]{font-size:9px;}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}.max-w-\[32mm\]{max-width:26mm;}#thermal-qr-box img,#thermal-qr-box canvas{margin:0 auto;display:block;}</style></head><body>${slipEl.outerHTML}<script>window.onload=function(){setTimeout(function(){window.print();window.close();},180);};<\/script></body></html>`);
+      printWin.document.write(`<!DOCTYPE html><html lang="zh-TW"><head><meta charset="UTF-8"><title>57mm 出貨明細單</title><style>@page{size:57mm auto;margin:0;}html,body{margin:0;padding:0;width:48mm;background:#fff;color:#000;font-family:"Noto Sans TC",sans-serif;}.thermal-slip-57mm{width:48mm;padding:2mm 1.5mm;margin:0 auto;box-sizing:border-box;}.text-center{text-align:center;}.flex{display:flex;}.justify-between{justify-content:space-between;}.items-start{align-items:flex-start;}.flex-1{flex:1;}.gap-2{gap:4px;}.font-bold{font-weight:700;}.font-semibold{font-weight:600;}.font-medium{font-weight:500;}.font-mono{font-family:ui-monospace,monospace;}.whitespace-nowrap{white-space:nowrap;}.break-words{word-break:break-word;}.border-b-2{border-bottom:2px solid #000;}.border-b{border-bottom:1px solid #000;}.border-t{border-top:1px solid #000;}.border-dashed{border-style:dashed;}.border-dotted{border-style:dotted;}.border-black{border-color:#000;}.border-neutral-400{border-color:#999;}.pb-1{padding-bottom:3px;}.pb-2{padding-bottom:6px;}.pt-2\.5{padding-top:8px;}.mb-1\.5{margin-bottom:4px;}.mb-2{margin-bottom:6px;}.mb-2\.5{margin-bottom:8px;}.mt-0\.5{margin-top:2px;}.mt-1{margin-top:3px;}.mt-2{margin-top:6px;}.my-1{margin-top:4px;margin-bottom:4px;}.space-y-1>*+*{margin-top:3px;}.space-y-1\.5>*+*{margin-top:4px;}.text-\[15px\]{font-size:15px;}.text-\[11px\]{font-size:11px;}.text-\[10px\]{font-size:10px;}.text-\[9px\]{font-size:9px;}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}.max-w-\[32mm\]{max-width:26mm;}#thermal-qr-box img,#thermal-qr-box canvas{margin:0 auto;display:block;}.flex.justify-between{display:flex;flex-wrap:nowrap;align-items:baseline;gap:2mm;}.flex.justify-between>.font-semibold{flex:0 0 auto;white-space:nowrap;word-break:keep-all;}#slip-order-code{flex:1 1 auto;min-width:0;text-align:right;white-space:nowrap;word-break:keep-all;overflow-wrap:normal;letter-spacing:0;}</style></head><body>${slipEl.outerHTML}<script>window.onload=function(){setTimeout(function(){window.print();window.close();},180);};<\/script></body></html>`);
       printWin.document.close();
     }
 
@@ -3594,6 +3598,16 @@
       setTimeout(() => { if (popover.classList.contains('opacity-0')) popover.classList.add('hidden'); }, 150);
     }
 
+    // 搜尋輸入採短暫防抖，避免每個字元都重建大量訂單 DOM，造成輸入延遲。
+    let ordersRenderTimer = null;
+    function scheduleOrdersTableRender() {
+      if (ordersRenderTimer) clearTimeout(ordersRenderTimer);
+      ordersRenderTimer = setTimeout(() => {
+        ordersRenderTimer = null;
+        renderOrdersTable();
+      }, 180);
+    }
+
     function renderOrdersTable() {
       const unshippedKw = (document.getElementById('search-unshipped-kw')?.value || '').toLowerCase().trim();
       const shippedKw = (document.getElementById('search-shipped-kw')?.value || '').toLowerCase().trim();
@@ -3671,7 +3685,7 @@
             <td class="p-3.5">${logisticsHtml}</td>
             <td class="p-3.5 text-xs text-slate-700">${o.status === '已出貨' || o.status === '已退貨' ? `NT$ ${shippingFee}` : '<span class="text-slate-500">-</span>'}</td>
             <td class="p-3.5 font-semibold text-xs ${o.status === '已退貨' || o.status === '未出貨取消' ? 'text-slate-600' : (profit > 0 ? 'text-emerald-800' : 'text-slate-600')}">${o.status === '已退貨' ? 'NT$ 0 (退貨)' : (o.status === '未出貨取消' ? 'NT$ 0 (取消)' : 'NT$ ' + profit.toLocaleString())}</td>
-            <td class="p-3.5">${o.status === '已出貨' ? '<span class="bg-emerald-600/15 text-emerald-800 border border-emerald-400/30 text-[11px] px-2.5 py-1 rounded-full font-medium">已出貨</span>' : (o.status === '已退貨' ? '<span class="bg-rose-500/15 text-rose-700 border border-rose-400/30 text-[11px] px-2.5 py-1 rounded-full font-medium">已退貨收回</span>' : '<span class="bg-slate-500/15 text-slate-600 border border-slate-400/30 text-[11px] px-2.5 py-1 rounded-full font-medium">未出貨取消</span>')}</td>
+            <td class="p-3.5">${o.status === '已出貨' ? '<span class="status-badge bg-emerald-600/15 text-emerald-800 border border-emerald-400/30 text-[11px] px-2.5 py-1 rounded-full font-medium">已出貨</span>' : (o.status === '已退貨' ? '<span class="bg-rose-500/15 text-rose-700 border border-rose-400/30 text-[11px] px-2.5 py-1 rounded-full font-medium">已退貨收回</span>' : '<span class="bg-slate-500/15 text-slate-600 border border-slate-400/30 text-[11px] px-2.5 py-1 rounded-full font-medium">未出貨取消</span>')}</td>
             <td class="p-3.5"><div class="flex items-center space-x-1.5"><button type="button" onclick="openPrintSlipModal('${o.id}')" class="apple-btn-secondary text-emerald-900 font-medium text-xs px-2 py-1 rounded-lg"><i data-lucide="printer" class="w-3.5 h-3.5"></i></button><button type="button" onclick="editOrderDirect('${o.id}')" class="apple-btn-secondary text-amber-800 text-xs px-2.5 py-1 rounded-lg">修正</button><button type="button" onclick="createServiceForOrder('${o.id}')" class="apple-btn-secondary text-teal-900 font-medium text-xs px-2.5 py-1 rounded-lg">轉客服</button><button type="button" onclick="deleteOrder('${o.id}')" class="apple-btn-secondary text-rose-600 text-xs px-2 py-1 rounded-lg"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button></div></td>
           `;
           shippedTbody.appendChild(tr);
