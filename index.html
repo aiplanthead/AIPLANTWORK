@@ -239,6 +239,33 @@
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.15); border-radius: 9999px; }
     ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.28); }
+
+    /* 營收利潤看板：原本卡片是淺色玻璃底，卻使用白色文字，造成數字像是消失。 */
+    #page-dashboard > div:first-child h2 { color: #0f2922 !important; }
+    #page-dashboard > div:first-child p { color: #64748b !important; }
+    #page-dashboard .apple-card {
+      background: linear-gradient(145deg, #102a43 0%, #173b4d 100%) !important;
+      border-color: rgba(148, 210, 219, 0.28) !important;
+      box-shadow: 0 10px 28px rgba(15, 41, 66, 0.16), inset 0 1px 0 rgba(255,255,255,.06) !important;
+      color: #f8fafc;
+    }
+    #page-dashboard .apple-card h2,
+    #page-dashboard .apple-card h3,
+    #page-dashboard .apple-card th,
+    #page-dashboard .apple-card td { color: #eaf4f7; }
+    #page-dashboard .apple-card .text-slate-400 { color: #b8cbd5 !important; }
+    #page-dashboard .apple-card .text-slate-500 { color: #9fb4c1 !important; }
+    #page-dashboard .apple-card .text-slate-300 { color: #d7e5eb !important; }
+    #page-dashboard .apple-card input,
+    #page-dashboard .apple-card select { color: #102a43 !important; background: #fff !important; }
+    #page-dashboard .apple-card table thead { border-color: rgba(226,232,240,.18) !important; }
+    #page-dashboard .apple-card tbody tr { border-color: rgba(226,232,240,.10) !important; }
+    #page-dashboard .apple-card tbody tr:hover { background: rgba(255,255,255,.045); }
+    #page-dashboard .apple-card .bg-white\/[0.03] { background: rgba(255,255,255,.07) !important; }
+    #page-dashboard .apple-card .bg-white\/10 { background: rgba(255,255,255,.12) !important; }
+    #page-channels .apple-card { min-height: 0 !important; height: auto !important; }
+    #page-channels .apple-card table { height: auto !important; }
+    #page-channels #channels-tbody:empty { display: table-row-group; }
   </style>
 </head>
 <body class="text-[#0f2922] min-h-screen flex flex-col font-sans antialiased selection:bg-sky-500/30 selection:text-teal-700">
@@ -4175,16 +4202,28 @@ ${err?.message || err}`);
       renderDashboardPage();
     }
     function dashboardOrderDate(o) { const raw = o.ship_date || o.shipDate || o.shipped_at || o.shippedAt || o.shipped_date || o.shippedDate || o.fulfilled_at || o.fulfilledAt || o.dispatch_date || o.dispatchDate || ''; return String(raw).slice(0, 10); }
+    function dashboardParseItems(raw) {
+      if (Array.isArray(raw)) return raw;
+      if (typeof raw === 'string' && raw.trim()) {
+        try { const parsed = JSON.parse(raw); return Array.isArray(parsed) ? parsed : []; } catch (_) { return []; }
+      }
+      return [];
+    }
     function dashboardCostForItem(it) {
-      const p = (DB_PRODUCTS || []).find(x => String(x.id) === String(it.productId || it.product_id || '') || (it.sku && String(x.sku) === String(it.sku)) || (it.model && String(x.model) === String(it.model)));
+      const pid = it.productId ?? it.product_id ?? it.product_id_snapshot ?? '';
+      const sku = it.sku ?? it.productSku ?? it.product_sku ?? '';
+      const model = it.model ?? it.productModel ?? '';
+      const itemName = it.productName ?? it.product_name ?? it.name ?? it.title ?? '';
+      const p = (DB_PRODUCTS || []).find(x => (pid && String(x.id) === String(pid)) || (sku && String(x.sku) === String(sku)) || (model && String(x.model) === String(model)) || (itemName && String(x.name || '').trim() === String(itemName).trim()));
       const snapshot = it.unitCost ?? it.unit_cost ?? it.costSnapshot ?? it.cost_snapshot ?? it.cost;
-      return Math.max(0, Number(snapshot !== undefined && snapshot !== null && snapshot !== '' ? snapshot : (p?.cost ?? p?.purchaseCost ?? p?.purchase_cost ?? p?.salesCost ?? p?.sales_cost ?? 0)) || 0);
+      const fallbackCost = p?.purchaseCost ?? p?.purchase_cost ?? p?.cost ?? p?.salesCost ?? p?.sales_cost ?? 0;
+      return Math.max(0, Number(snapshot !== undefined && snapshot !== null && snapshot !== '' ? snapshot : fallbackCost) || 0);
     }
     function dashboardSummarize(orders) {
       const out = { gmv: 0, itemCost: 0, shipping: 0, fees: 0, profit: 0, count: 0, paid: 0, unpaid: 0, channels: {}, products: {}, channelProducts: {} };
       (orders || []).forEach(o => {
-        if (o.status !== '已出貨') return;
-        const amount = Number(o.price) || 0, items = Array.isArray(o.items) ? o.items : [];
+        if (String(o.status || '').trim() !== '已出貨') return;
+        const amount = Number(o.price ?? o.total_amount ?? o.totalAmount ?? o.total ?? 0) || 0, items = dashboardParseItems(o.items ?? o.order_items ?? o.details);
         const channel = o.channel || '未指定通路';
         const shipCost = Number(o.shipping_fee ?? o.shippingFee ?? 0) || 0;
         const feeSnapshot = o.channel_fee_amount_snapshot ?? o.channelFeeAmountSnapshot;
@@ -4228,7 +4267,7 @@ ${err?.message || err}`);
       if (!startEl || !endEl) return;
       const now = new Date();
       if (!startEl.value || !endEl.value) {
-        const datedShipped = (DB_ORDERS || []).filter(o => o.status === '已出貨').map(dashboardOrderDate).filter(Boolean).sort();
+        const datedShipped = (DB_ORDERS || []).filter(o => String(o.status || '').trim() === '已出貨').map(dashboardOrderDate).filter(Boolean).sort();
         const monthStart = dashboardDateISO(new Date(now.getFullYear(), now.getMonth(), 1));
         const monthEnd = dashboardDateISO(new Date(now.getFullYear(), now.getMonth() + 1, 0));
         const hasCurrentMonthShipments = datedShipped.some(d => d >= monthStart && d <= monthEnd);
@@ -4256,13 +4295,13 @@ ${err?.message || err}`);
         const a = new Date(b); a.setDate(a.getDate() - days + 1);
         compareStart = dashboardDateISO(a); compareEnd = dashboardDateISO(b);
       }
-      const shipped = DB_ORDERS.filter(o => o.status === '已出貨' && dashboardOrderDate(o));
+      const shipped = DB_ORDERS.filter(o => String(o.status || '').trim() === '已出貨' && dashboardOrderDate(o));
       const inRange = shipped.filter(o => { const d = dashboardOrderDate(o); return d >= start && d <= end; });
       const comparison = shipped.filter(o => { const d = dashboardOrderDate(o); return d >= compareStart && d <= compareEnd; });
       const cur = dashboardSummarize(inRange), prev = dashboardSummarize(comparison);
       const pct = (a, b) => b ? `${((a - b) / Math.abs(b) * 100) >= 0 ? '+' : ''}${(((a - b) / Math.abs(b)) * 100).toFixed(1)}%` : (a ? '新增' : '—');
-      const shippedWithoutDate = (DB_ORDERS || []).filter(o => o.status === '已出貨' && !dashboardOrderDate(o)).length;
-      const legacyCostOrders = inRange.filter(o => (Array.isArray(o.items) ? o.items : []).some(it => it.unitCost == null && it.unit_cost == null && it.costSnapshot == null && it.cost_snapshot == null && it.cost == null));
+      const shippedWithoutDate = (DB_ORDERS || []).filter(o => String(o.status || '').trim() === '已出貨' && !dashboardOrderDate(o)).length;
+      const legacyCostOrders = inRange.filter(o => dashboardParseItems(o.items ?? o.order_items ?? o.details).some(it => it.unitCost == null && it.unit_cost == null && it.costSnapshot == null && it.cost_snapshot == null && it.cost == null));
       const legacyFeeOrders = inRange.filter(o => o.channel_fee_amount_snapshot == null && o.channelFeeAmountSnapshot == null);
       document.getElementById('dash-period-caption').innerText = `統計基準：實際出貨日｜${start} 至 ${end}｜${days} 天｜${cur.count} 筆出貨訂單`;
       const auditNote = document.getElementById('dash-data-quality-note');
@@ -4294,7 +4333,7 @@ ${err?.message || err}`);
       const ctx1 = document.getElementById('chart-channel')?.getContext('2d');
       if (ctx1 && typeof Chart !== 'undefined') {
         if (chart1) chart1.destroy();
-        chart1 = new Chart(ctx1, { type: 'doughnut', data: { labels: Object.keys(cur.channels).length ? Object.keys(cur.channels) : ['所選期間沒有出貨營收'], datasets: [{ data: Object.keys(cur.channels).length ? Object.values(cur.channels).map(x => x.gmv) : [1], backgroundColor: ['#38bdf8', '#f97316', '#a78bfa', '#facc15', '#f43f5e', '#2dd4bf', '#e879f9', '#84cc16', '#fb7185', '#60a5fa'], borderWidth: 0 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#94a3b8' } } } } });
+        chart1 = new Chart(ctx1, { type: 'doughnut', data: { labels: Object.keys(cur.channels).length ? Object.keys(cur.channels) : ['所選期間沒有出貨營收'], datasets: [{ data: Object.keys(cur.channels).length ? Object.values(cur.channels).map(x => x.gmv) : [1], backgroundColor: ['#0077B6', '#E76F51', '#6A4C93', '#F4A261', '#2A9D8F', '#D62828', '#4361EE', '#8AC926', '#B5179E', '#577590', '#BC6C25', '#3A86FF'], borderWidth: 0 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#94a3b8' } } } } });
       }
       const ctx2 = document.getElementById('chart-monthly')?.getContext('2d');
       if (ctx2 && typeof Chart !== 'undefined') {
