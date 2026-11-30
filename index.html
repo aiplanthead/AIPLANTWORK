@@ -4209,15 +4209,40 @@ ${err?.message || err}`);
       }
       return [];
     }
+    // 訂單明細中的商品名稱可能來自歷史快照，也可能需要回查 products。
+    // 先定義此函式，避免看板在彙總商品時因 ReferenceError 中斷，造成所有數字都不渲染。
+    function getOrderItemDisplayName(it, products = DB_PRODUCTS || []) {
+      const directName = it?.productName ?? it?.product_name ?? it?.name ?? it?.title ?? '';
+      if (String(directName).trim()) return String(directName).trim();
+      const pid = it?.productId ?? it?.product_id ?? it?.product_id_snapshot ?? '';
+      const sku = it?.sku ?? it?.productSku ?? it?.product_sku ?? '';
+      const model = it?.model ?? it?.productModel ?? '';
+      const p = (products || []).find(x =>
+        (pid && String(x.id) === String(pid)) ||
+        (sku && String(x.sku || '').trim() === String(sku).trim()) ||
+        (model && String(x.model || '').trim() === String(model).trim())
+      );
+      return p?.name || p?.product_name || p?.title || sku || model || (pid ? `商品 ${pid}` : '未命名商品');
+    }
     function dashboardCostForItem(it) {
       const pid = it.productId ?? it.product_id ?? it.product_id_snapshot ?? '';
       const sku = it.sku ?? it.productSku ?? it.product_sku ?? '';
       const model = it.model ?? it.productModel ?? '';
       const itemName = it.productName ?? it.product_name ?? it.name ?? it.title ?? '';
-      const p = (DB_PRODUCTS || []).find(x => (pid && String(x.id) === String(pid)) || (sku && String(x.sku) === String(sku)) || (model && String(x.model) === String(model)) || (itemName && String(x.name || '').trim() === String(itemName).trim()));
-      const snapshot = it.unitCost ?? it.unit_cost ?? it.costSnapshot ?? it.cost_snapshot ?? it.cost;
-      const fallbackCost = p?.purchaseCost ?? p?.purchase_cost ?? p?.cost ?? p?.salesCost ?? p?.sales_cost ?? 0;
-      return Math.max(0, Number(snapshot !== undefined && snapshot !== null && snapshot !== '' ? snapshot : fallbackCost) || 0);
+      const p = (DB_PRODUCTS || []).find(x =>
+        (pid && String(x.id) === String(pid)) ||
+        (sku && String(x.sku || '').trim() === String(sku).trim()) ||
+        (model && String(x.model || '').trim() === String(model).trim()) ||
+        (itemName && String(x.name || '').trim() === String(itemName).trim())
+      );
+      // 使用者指定商品成本以 products.sales_cost 為唯一優先來源。
+      // 只有訂單商品無法對應到 products，或 sales_cost 欄位為空時，才退回明確的訂單成本快照／cost。
+      const snapshot = it.sales_cost_snapshot ?? it.unitCost ?? it.unit_cost ?? it.costSnapshot ?? it.cost_snapshot;
+      const productSalesCost = p?.sales_cost ?? p?.salesCost;
+      const selectedCost = productSalesCost !== undefined && productSalesCost !== null && productSalesCost !== ''
+        ? productSalesCost
+        : (snapshot !== undefined && snapshot !== null && snapshot !== '' ? snapshot : (p?.cost ?? 0));
+      return Math.max(0, Number(selectedCost) || 0);
     }
     function dashboardSummarize(orders) {
       const out = { gmv: 0, itemCost: 0, shipping: 0, fees: 0, profit: 0, count: 0, paid: 0, unpaid: 0, channels: {}, products: {}, channelProducts: {} };
@@ -4301,11 +4326,11 @@ ${err?.message || err}`);
       const cur = dashboardSummarize(inRange), prev = dashboardSummarize(comparison);
       const pct = (a, b) => b ? `${((a - b) / Math.abs(b) * 100) >= 0 ? '+' : ''}${(((a - b) / Math.abs(b)) * 100).toFixed(1)}%` : (a ? '新增' : '—');
       const shippedWithoutDate = (DB_ORDERS || []).filter(o => String(o.status || '').trim() === '已出貨' && !dashboardOrderDate(o)).length;
-      const legacyCostOrders = inRange.filter(o => dashboardParseItems(o.items ?? o.order_items ?? o.details).some(it => it.unitCost == null && it.unit_cost == null && it.costSnapshot == null && it.cost_snapshot == null && it.cost == null));
+      const legacyCostOrders = inRange.filter(o => dashboardParseItems(o.items ?? o.order_items ?? o.details).some(it => it.unitCost == null && it.unit_cost == null && it.costSnapshot == null && it.cost_snapshot == null && it.sales_cost_snapshot == null));
       const legacyFeeOrders = inRange.filter(o => o.channel_fee_amount_snapshot == null && o.channelFeeAmountSnapshot == null);
       document.getElementById('dash-period-caption').innerText = `統計基準：實際出貨日｜${start} 至 ${end}｜${days} 天｜${cur.count} 筆出貨訂單`;
       const auditNote = document.getElementById('dash-data-quality-note');
-      if (auditNote) auditNote.innerText = `${shippedWithoutDate ? `注意：另有 ${shippedWithoutDate} 筆已出貨訂單沒有出貨日期，無法歸入期間，請到訂單資料補上出貨日期。` : ''}${(legacyCostOrders.length || legacyFeeOrders.length) ? `資料提醒：所選期間有 ${legacyCostOrders.length} 筆訂單缺少商品成本快照、${legacyFeeOrders.length} 筆缺少渠道費用快照；這些舊資料暫以目前商品成本／渠道費率估算。` : '成本與渠道費用快照完整。'} 貢獻利潤尚未扣除人事、租金及稅費。`;
+      if (auditNote) auditNote.innerText = `${shippedWithoutDate ? `注意：另有 ${shippedWithoutDate} 筆已出貨訂單沒有出貨日期，無法歸入期間，請到訂單資料補上出貨日期。` : ''}${(legacyCostOrders.length || legacyFeeOrders.length) ? `資料提醒：所選期間有 ${legacyCostOrders.length} 筆訂單缺少商品成本快照、${legacyFeeOrders.length} 筆缺少渠道費用快照；這些舊資料暫以目前商品 sales_cost／渠道費率估算。` : '成本與渠道費用快照完整。'} 貢獻利潤尚未扣除人事、租金及稅費。`;
       document.getElementById('dash-gmv').innerText = dashboardMoney(cur.gmv);
       document.getElementById('dash-cogs').innerText = dashboardMoney(cur.itemCost + cur.shipping);
       document.getElementById('dash-fees').innerText = dashboardMoney(cur.fees);
