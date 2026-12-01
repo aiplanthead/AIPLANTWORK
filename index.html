@@ -3784,11 +3784,15 @@
     }
 
     async function deleteOrder(id) {
-      if (confirm('確定要永久刪除此筆訂單記錄嗎？')) {
-        await supabaseClient.from('orders').delete().eq('id', id);
-        DB_ORDERS = DB_ORDERS.filter(x => x.id !== id);
-        renderOrdersTable();
-      }
+      const o = DB_ORDERS.find(x => String(x.id) === String(id));
+      if (!o) return alert('找不到這筆訂單。');
+      if (!confirm(`確定刪除訂單【${o.code}】？若已出貨，系統會先回沖尚未退回的庫存，再刪除訂單。`)) return;
+      const { data, error } = await supabaseClient.rpc('delete_order_with_stock_reversal', { p_order_id: String(id) });
+      if (error) { console.error(error); return alert('刪除失敗，訂單與庫存均未變更：' + error.message); }
+      DB_ORDERS = DB_ORDERS.filter(x => String(x.id) !== String(id));
+      await loadDataFromCloud();
+      renderOrdersTable();
+      alert('訂單已刪除，相關庫存已依異動紀錄回沖。');
     }
 
     function editOrderDirect(orderId) {
@@ -4188,12 +4192,16 @@ ${err?.message || err}`);
     async function triggerOrderReturnDirect(target) {
       const o = DB_ORDERS.find(x => x.id === target || x.code === target);
       if (!o) return alert('找不到對應的銷貨訂單可執行退貨！');
-      if (confirm(`確定要將訂單【${o.code}】執行「退貨收回」？`)) {
-        o.status = '已退貨'; o.payment_status = '退貨沖銷';
-        await supabaseClient.from('orders').update({ status: '已退貨', payment_status: '退貨沖銷' }).eq('id', o.id);
-        closeServiceModal();
-        renderServiceTable();
-      }
+      if (o.status === '已退貨') return alert('這張訂單已執行退貨收回，為避免重複加庫，不能再次執行。');
+      if (o.status !== '已出貨') return alert('只有已出貨訂單可以執行退貨收回；未出貨訂單不應調整庫存。');
+      if (!confirm(`確定要將訂單【${o.code}】執行「退貨收回」？系統會依本張訂單尚未回沖的出貨數量加回總倉庫存。`)) return;
+      const { data, error } = await supabaseClient.rpc('return_order_stock', { p_order_id: String(o.id) });
+      if (error) { console.error(error); return alert('退貨收回失敗，訂單與庫存均未變更：' + error.message); }
+      await loadDataFromCloud();
+      closeServiceModal();
+      renderServiceTable();
+      renderOrdersTable();
+      alert('退貨收回完成，總倉庫存已回沖；同一張訂單不能重複退貨加庫。');
     }
 
     let chart1 = null, chart2 = null;
@@ -4771,11 +4779,14 @@ ${err?.message || err}`);
           updatePayload.ship_date = sDate; updatePayload.carrier = carrier; updatePayload.tracking_code = tracking;
           if (orig) { orig.shipDate = sDate; orig.carrier = carrier; orig.trackingCode = tracking; }
         }
-        await supabaseClient.from('orders').update(updatePayload).eq('id', editId);
-        if (orig) Object.assign(orig, updatePayload);
+        const { data, error } = await supabaseClient.rpc('edit_order_with_stock_sync', {
+          p_order_id: String(editId), p_payload: updatePayload
+        });
+        if (error) { console.error(error); return alert('訂單修正失敗，訂單與庫存均未變更：' + error.message); }
+        await loadDataFromCloud();
         closeCreateOrderModal();
         renderOrdersTable();
-        alert(`訂單【${code}】已成功修正並同步雲端！`);
+        alert(`訂單【${code}】已修正；若原訂單已出貨，庫存已依新舊商品數量差額同步調整。`);
         return;
       }
 
