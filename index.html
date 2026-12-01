@@ -4809,25 +4809,59 @@ ${err?.message || err}`);
       const carrier = document.getElementById('form-f-carrier').value;
       const date = document.getElementById('form-f-date').value;
       const tracking = document.getElementById('form-f-tracking').value.trim();
-      const shipping = parseInt(document.getElementById('form-f-shipping').value) || 0;
-      const o = DB_ORDERS.find(x => x.id === id);
-      if (o) {
-        // 首次出貨時固定商品成本與渠道費率快照；已有歷史快照不覆寫，避免日後主檔調價改變舊利潤。
-        const items = (Array.isArray(o.items) ? o.items : []).map(it => {
-          const hasSnapshot = it.unitCost !== undefined && it.unitCost !== null && it.unitCost !== '' || it.unit_cost !== undefined && it.unit_cost !== null && it.unit_cost !== '' || it.costSnapshot !== undefined && it.costSnapshot !== null && it.costSnapshot !== '' || it.cost_snapshot !== undefined && it.cost_snapshot !== null && it.cost_snapshot !== '';
-          if (hasSnapshot) return it;
-          const product = (DB_PRODUCTS || []).find(p => String(p.id) === String(it.productId || it.product_id || '') || (it.sku && String(p.sku || '') === String(it.sku)) || (it.model && String(p.model || '') === String(it.model)));
-          return { ...it, unitCost: Math.max(0, Number(product?.cost ?? product?.purchaseCost ?? 0) || 0) };
-        });
-        const rateSnapshot = o.channel_fee_rate_snapshot ?? o.channelFeeRateSnapshot ?? getRate(o.channel);
-        const feeSnapshot = o.channel_fee_amount_snapshot ?? o.channelFeeAmountSnapshot ?? Math.round((Number(o.price) || 0) * (Number(rateSnapshot) || 0));
-        o.status = '已出貨'; o.carrier = carrier; o.ship_date = date; o.tracking_code = tracking; o.shipping_fee = shipping;
-        o.items = items; o.channel_fee_rate_snapshot = Number(rateSnapshot) || 0; o.channel_fee_amount_snapshot = Number(feeSnapshot) || 0;
-        await supabaseClient.from('orders').update({ status: '已出貨', carrier, ship_date: date, tracking_code: tracking, shipping_fee: shipping, items, channel_fee_rate_snapshot: o.channel_fee_rate_snapshot, channel_fee_amount_snapshot: o.channel_fee_amount_snapshot }).eq('id', id);
+      const shipping = parseInt(document.getElementById('form-f-shipping').value, 10) || 0;
+      const o = DB_ORDERS.find(x => String(x.id) === String(id));
+      if (!o) return alert('找不到這筆訂單，請重新整理後再操作。');
+      if (!date) return alert('請先填寫出貨日期。');
+
+      // 首次出貨時固定商品成本與渠道費率快照；已有歷史快照不覆寫。
+      const items = (Array.isArray(o.items) ? o.items : []).map(it => {
+        const hasSnapshot = (it.unitCost !== undefined && it.unitCost !== null && it.unitCost !== '') ||
+          (it.unit_cost !== undefined && it.unit_cost !== null && it.unit_cost !== '') ||
+          (it.costSnapshot !== undefined && it.costSnapshot !== null && it.costSnapshot !== '') ||
+          (it.cost_snapshot !== undefined && it.cost_snapshot !== null && it.cost_snapshot !== '');
+        if (hasSnapshot) return it;
+        const product = (DB_PRODUCTS || []).find(p => String(p.id) === String(it.productId || it.product_id || '') ||
+          (it.sku && String(p.sku || '') === String(it.sku)) ||
+          (it.model && String(p.model || '') === String(it.model)));
+        return { ...it, unitCost: Math.max(0, Number(product?.cost ?? product?.purchaseCost ?? product?.purchase_cost ?? 0) || 0) };
+      });
+      const rateSnapshot = Number(o.channel_fee_rate_snapshot ?? o.channelFeeRateSnapshot ?? getRate(o.channel)) || 0;
+      const feeSnapshot = Number(o.channel_fee_amount_snapshot ?? o.channelFeeAmountSnapshot ?? Math.round((Number(o.price) || 0) * rateSnapshot)) || 0;
+
+      // 庫存扣減與訂單首次出貨狀態必須由同一個 Supabase RPC 交易處理。
+      // RPC 會以訂單狀態防止重複扣庫，並允許總倉庫存扣成負數。
+      const { data: shipmentResult, error: shipmentError } = await supabaseClient.rpc('process_order_shipment', {
+        p_order_id: String(id),
+        p_carrier: carrier,
+        p_ship_date: date,
+        p_tracking_code: tracking,
+        p_shipping_fee: shipping,
+        p_items: items,
+        p_channel_fee_rate: rateSnapshot,
+        p_channel_fee_amount: feeSnapshot
+      });
+      if (shipmentError) {
+        console.error('出貨與總倉庫存同步失敗：', shipmentError);
+        return alert('出貨尚未完成，總倉庫存未變更。請先在 Supabase 執行配套 SQL，再重新出貨。\n\n錯誤訊息：' + shipmentError.message);
       }
+
+      // RPC 成功後才更新本機畫面資料，避免畫面先顯示成功但雲端失敗。
+      o.status = '已出貨';
+      o.carrier = carrier;
+      o.ship_date = date;
+      o.tracking_code = tracking;
+      o.shipping_fee = shipping;
+      o.items = items;
+      o.channel_fee_rate_snapshot = rateSnapshot;
+      o.channel_fee_amount_snapshot = feeSnapshot;
       closeFulfillModal();
       renderOrdersTable();
-      alert('出貨回報成功，訂單已移入「已出貨紀錄」並解鎖月底對帳！');
+      const deducted = shipmentResult?.deducted === true;
+      alert(deducted
+        ? '出貨回報成功！已同步扣除總倉庫存，並留下庫存異動紀錄。'
+        : '出貨資料已更新。這筆訂單原本已是出貨狀態，因此沒有再次扣庫。');
+      try { await loadDataFromCloud(); renderOrdersTable(); } catch (e) { console.warn('重新載入雲端庫存資料失敗：', e); }
     }
 
     function openImportOrdersModal() { document.getElementById('modal-import-orders').classList.remove('hidden'); }
