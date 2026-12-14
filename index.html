@@ -2180,10 +2180,74 @@
 
     function triggerThermalPrint() {
       const slipEl = document.getElementById('thermal-slip-area');
-      const printWin = window.open('', '_blank', 'width=320,height=600');
-      if (!printWin || !slipEl) return window.print();
+      if (!slipEl) return alert('找不到出貨明細，請關閉視窗後重新開啟。');
+
+      const printWin = window.open('', '_blank', 'width=420,height=700');
+      if (!printWin) {
+        alert('瀏覽器阻擋了列印視窗，請允許此網站開啟彈出式視窗後再試一次。');
+        return;
+      }
+
+      // 將目前預覽畫面的實際計算樣式逐一寫入副本，避免列印視窗因缺少 Tailwind
+      // 或其他原始 CSS 而重新排版，讓預覽與列印使用同一套視覺樣式。
+      const clone = slipEl.cloneNode(true);
+      const sourceNodes = [slipEl, ...slipEl.querySelectorAll('*')];
+      const cloneNodes = [clone, ...clone.querySelectorAll('*')];
+
+      sourceNodes.forEach((source, index) => {
+        const target = cloneNodes[index];
+        if (!target) return;
+        const computed = window.getComputedStyle(source);
+        let inlineStyle = '';
+        for (let i = 0; i < computed.length; i++) {
+          const property = computed[i];
+          inlineStyle += `${property}:${computed.getPropertyValue(property)};`;
+        }
+        target.setAttribute('style', inlineStyle);
+      });
+
+      // canvas 的像素內容不會隨 outerHTML 複製，轉成圖片才能確保 QR Code 可列印。
+      const sourceCanvases = slipEl.querySelectorAll('canvas');
+      const clonedCanvases = clone.querySelectorAll('canvas');
+      sourceCanvases.forEach((canvas, index) => {
+        const target = clonedCanvases[index];
+        if (!target || !canvas.width || !canvas.height) return;
+        const img = document.createElement('img');
+        img.src = canvas.toDataURL('image/png');
+        img.width = canvas.width;
+        img.height = canvas.height;
+        img.alt = '出貨明細 QR Code';
+        img.style.cssText = 'display:block;margin:0 auto;';
+        target.replaceWith(img);
+      });
+
+      // 以目前預覽實際寬度作為紙張內容寬度；只保留紙張必要設定，不重寫明細內部排版。
       printWin.document.open();
-      printWin.document.write(`<!DOCTYPE html><html lang="zh-TW"><head><meta charset="UTF-8"><title>57mm 出貨明細單</title><style>@page{size:57mm auto;margin:0;}html,body{margin:0;padding:0;width:48mm;background:#fff;color:#000;font-family:"Noto Sans TC",sans-serif;}.thermal-slip-57mm{width:48mm;padding:2mm 1.5mm;margin:0 auto;box-sizing:border-box;}.text-center{text-align:center;}.flex{display:flex;}.justify-between{justify-content:space-between;}.items-start{align-items:flex-start;}.flex-1{flex:1;}.gap-2{gap:4px;}.font-bold{font-weight:700;}.font-semibold{font-weight:600;}.font-medium{font-weight:500;}.font-mono{font-family:ui-monospace,monospace;}.whitespace-nowrap{white-space:nowrap;}.break-words{word-break:break-word;}.border-b-2{border-bottom:2px solid #000;}.border-b{border-bottom:1px solid #000;}.border-t{border-top:1px solid #000;}.border-dashed{border-style:dashed;}.border-dotted{border-style:dotted;}.border-black{border-color:#000;}.border-neutral-400{border-color:#999;}.pb-1{padding-bottom:3px;}.pb-2{padding-bottom:6px;}.pt-2\.5{padding-top:8px;}.mb-1\.5{margin-bottom:4px;}.mb-2{margin-bottom:6px;}.mb-2\.5{margin-bottom:8px;}.mt-0\.5{margin-top:2px;}.mt-1{margin-top:3px;}.mt-2{margin-top:6px;}.my-1{margin-top:4px;margin-bottom:4px;}.space-y-1>*+*{margin-top:3px;}.space-y-1\.5>*+*{margin-top:4px;}.text-\[15px\]{font-size:15px;}.text-\[11px\]{font-size:11px;}.text-\[10px\]{font-size:10px;}.text-\[9px\]{font-size:9px;}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}.max-w-\[32mm\]{max-width:26mm;}#thermal-qr-box img,#thermal-qr-box canvas{margin:0 auto;display:block;}.flex.justify-between{display:flex;flex-wrap:nowrap;align-items:baseline;gap:2mm;}.flex.justify-between>.font-semibold{flex:0 0 auto;white-space:nowrap;word-break:keep-all;}#slip-order-code{flex:1 1 auto;min-width:0;text-align:right;white-space:nowrap;word-break:keep-all;overflow-wrap:normal;letter-spacing:0;}</style></head><body>${slipEl.outerHTML}<script>window.onload=function(){setTimeout(function(){window.print();window.close();},180);};<\/script></body></html>`);
+      printWin.document.write(`<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>57mm 出貨明細單</title>
+<style>
+  @page { size: 57mm auto; margin: 0; }
+  html, body { margin: 0 !important; padding: 0 !important; width: 57mm; background: #fff; }
+  body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #thermal-slip-area { break-inside: avoid; page-break-inside: avoid; }
+  img { max-width: 100%; }
+</style>
+</head>
+<body>${clone.outerHTML}
+<script>
+  window.addEventListener('load', function () {
+    const images = Array.from(document.images);
+    Promise.all(images.map(img => img.complete ? Promise.resolve() : new Promise(resolve => {
+      img.onload = resolve; img.onerror = resolve;
+    }))).then(() => setTimeout(() => window.print(), 250));
+  });
+<\/script>
+</body>
+</html>`);
       printWin.document.close();
     }
 
