@@ -2188,15 +2188,16 @@
         return;
       }
 
-      // 將目前預覽畫面的實際計算樣式逐一寫入副本，避免列印視窗因缺少 Tailwind
-      // 或其他原始 CSS 而重新排版，讓預覽與列印使用同一套視覺樣式。
       const clone = slipEl.cloneNode(true);
       const sourceNodes = [slipEl, ...slipEl.querySelectorAll('*')];
       const cloneNodes = [clone, ...clone.querySelectorAll('*')];
 
+      // 一般文字/區塊沿用預覽畫面的計算樣式，避免列印視窗缺少 Tailwind 後跑版。
       sourceNodes.forEach((source, index) => {
         const target = cloneNodes[index];
         if (!target) return;
+        // QR 區塊會在下方重新建立，避免複製 QRCode.js 產生的隱藏 img/canvas 樣式。
+        if (source.closest && source.closest('#thermal-qr-box')) return;
         const computed = window.getComputedStyle(source);
         let inlineStyle = '';
         for (let i = 0; i < computed.length; i++) {
@@ -2206,22 +2207,40 @@
         target.setAttribute('style', inlineStyle);
       });
 
-      // canvas 的像素內容不會隨 outerHTML 複製，轉成圖片才能確保 QR Code 可列印。
-      const sourceCanvases = slipEl.querySelectorAll('canvas');
-      const clonedCanvases = clone.querySelectorAll('canvas');
-      sourceCanvases.forEach((canvas, index) => {
-        const target = clonedCanvases[index];
-        if (!target || !canvas.width || !canvas.height) return;
-        const img = document.createElement('img');
-        img.src = canvas.toDataURL('image/png');
-        img.width = canvas.width;
-        img.height = canvas.height;
-        img.alt = '出貨明細 QR Code';
-        img.style.cssText = 'display:block;margin:0 auto;';
-        target.replaceWith(img);
-      });
+      // QRCode.js 可能同時建立隱藏 img 與 canvas；只取 canvas 的像素，並重建乾淨、固定尺寸的 QR 區塊。
+      const sourceQrBox = slipEl.querySelector('#thermal-qr-box');
+      const cloneQrBox = clone.querySelector('#thermal-qr-box');
+      if (sourceQrBox && cloneQrBox) {
+        const sourceCanvas = sourceQrBox.querySelector('canvas');
+        const sourceImg = sourceQrBox.querySelector('img');
+        let qrDataUrl = '';
+        try {
+          if (sourceCanvas && sourceCanvas.width && sourceCanvas.height) {
+            qrDataUrl = sourceCanvas.toDataURL('image/png');
+          } else if (sourceImg && sourceImg.src && sourceImg.src.startsWith('data:')) {
+            qrDataUrl = sourceImg.src;
+          }
+        } catch (err) {
+          console.warn('QR Code 轉換圖片失敗：', err);
+        }
 
-      // 以目前預覽實際寬度作為紙張內容寬度；只保留紙張必要設定，不重寫明細內部排版。
+        cloneQrBox.innerHTML = '';
+        cloneQrBox.removeAttribute('class');
+        cloneQrBox.style.cssText = 'display:block;width:100%;height:auto;min-height:0;max-height:none;box-sizing:border-box;margin:3mm auto 1mm;padding:0;text-align:center;line-height:0;position:static;overflow:visible;transform:none;';
+        if (qrDataUrl) {
+          const qrImg = printWin.document.createElement('img');
+          qrImg.src = qrDataUrl;
+          qrImg.alt = '出貨明細 QR Code';
+          qrImg.width = 112;
+          qrImg.height = 112;
+          qrImg.style.cssText = 'display:block;position:static;float:none;width:112px;height:112px;max-width:none;max-height:none;min-width:0;min-height:0;object-fit:contain;margin:0 auto;padding:0;border:0;transform:none;';
+          cloneQrBox.appendChild(qrImg);
+        } else {
+          cloneQrBox.style.lineHeight = '1.2';
+          cloneQrBox.textContent = 'QR 碼暫無法產生';
+        }
+      }
+
       printWin.document.open();
       printWin.document.write(`<!DOCTYPE html>
 <html lang="zh-TW">
@@ -2233,8 +2252,9 @@
   @page { size: 57mm auto; margin: 0; }
   html, body { margin: 0 !important; padding: 0 !important; width: 57mm; background: #fff; }
   body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  #thermal-slip-area { break-inside: avoid; page-break-inside: avoid; }
-  img { max-width: 100%; }
+  #thermal-slip-area { width:48mm !important; max-width:48mm !important; margin:0 auto !important; box-sizing:border-box !important; break-inside:avoid; page-break-inside:avoid; }
+  #thermal-qr-box { display:block !important; width:100% !important; height:auto !important; min-height:0 !important; margin:3mm auto 1mm !important; padding:0 !important; text-align:center !important; line-height:0 !important; overflow:visible !important; }
+  #thermal-qr-box img { display:block !important; position:static !important; float:none !important; width:112px !important; height:112px !important; max-width:none !important; max-height:none !important; margin:0 auto !important; padding:0 !important; transform:none !important; }
 </style>
 </head>
 <body>${clone.outerHTML}
